@@ -336,7 +336,7 @@
       content = '<div class="card section-card"><div class="table-scroll"><table class="matrix"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table></div>' +
         '<p class="muted table-hint">点击圆点即可把事件加入或移出对应故事线；改动立即保存到本地。</p></div>';
     } else {
-      const chars = d.characters.filter(WB.isCoreCharacter);
+      const chars = d.characters.filter(WB.isCharacterTracked);
       const events = d.events.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
       let rows = '';
       for (const p of d.phases) {

@@ -824,8 +824,8 @@
 
   function personSubnav(active) {
     return '<nav class="wb-subnav" aria-label="人物视图">' +
+      '<a class="wb-subnav-link' + (active === 'characters' ? ' is-active' : '') + '" href="#/characters">人物库</a>' +
       '<a class="wb-subnav-link' + (active === 'people' ? ' is-active' : '') + '" href="#/people">人物看板</a>' +
-      '<a class="wb-subnav-link' + (active === 'characters' ? ' is-active' : '') + '" href="#/characters">人物列表</a>' +
     '</nav>';
   }
 
@@ -1347,126 +1347,209 @@
 
   Views.people = function (ctx) {
     const d = ctx.data;
-    const ui = ctx.ui.people || (ctx.ui.people = { character: '', q: '', tab: 'relations', castFilter: 'all', category: '', subcategory: '', status: '' });
+    const ui = ctx.ui.people || (ctx.ui.people = { character: '', q: '' });
+    const trackedCharacters = (d.characters || []).filter(WB.isCharacterTracked);
+    const trackedIds = new Set(trackedCharacters.map((character) => String(character.id)));
     const routeCharacter = ctx.route.query && ctx.route.query.character ? String(ctx.route.query.character) : '';
-    if (routeCharacter) ui.character = routeCharacter;
-    const selected = ui.character || '';
-    const castFilter = ui.castFilter || 'all';
-    const category = ui.category || '';
-    const subcategory = ui.subcategory || '';
-    const status = ui.status || '';
-    const taxonomy = WB.getNarrativeTaxonomy('character', d);
-    const activeCategory = taxonomy.find((item) => item.title === category);
-    const categoryOptions = '<option value="">全部一级分类</option>' + taxonomy.map((item) => '<option value="' + esc(item.title) + '"' + (category === item.title ? ' selected' : '') + '>' + esc(item.title) + '</option>').join('');
-    const subcategoryOptions = '<option value="">全部二级分类</option>' + (activeCategory ? activeCategory.subcategories : []).map((item) => '<option value="' + esc(item) + '"' + (subcategory === item ? ' selected' : '') + '>' + esc(item) + '</option>').join('');
-    const statusOptions = '<option value="">全部人物状态</option>' + Array.from(new Set((d.characters || []).map((character) => String(character.status || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'zh-CN')).map((value) => '<option value="' + esc(value) + '"' + (status === value ? ' selected' : '') + '>' + esc(value) + '</option>').join('');
-    const castCounts = {
-      all: (d.characters || []).length,
-      core: (d.characters || []).filter(WB.isCoreCharacter).length,
-      pool: (d.characters || []).filter((c) => !WB.isCoreCharacter(c)).length
+    if (routeCharacter && trackedIds.has(routeCharacter)) ui.character = routeCharacter;
+    if (ui.character && !trackedIds.has(String(ui.character))) ui.character = '';
+    const selected = String(ui.character || '');
+    const selectedChar = trackedCharacters.find((character) => String(character.id) === selected) || null;
+    const query = ui.q || '';
+    const events = d.events || [];
+    const eventById = new Map(events.map((event) => [String(event.id), event]));
+    const allStates = (d.characterStates || []).map((state, index) => ({ state: state, index: index }));
+    const chapterOf = (state) => {
+      const event = state.eventId ? eventById.get(String(state.eventId)) : null;
+      const value = Number(state.chapterNo || (event && event.chapterNo) || 0);
+      return value > 0 ? value : Number.MAX_SAFE_INTEGER;
     };
-    const chars = (d.characters || []).filter((c) =>
-      (castFilter === 'all' || (castFilter === 'core' ? WB.isCoreCharacter(c) : !WB.isCoreCharacter(c))) &&
-      (!category || c.category === category) && (!subcategory || c.subcategory === subcategory) &&
-      (!status || c.status === status) &&
-      (!ui.q || U.includesText([c.name, c.role, c.identity, c.faction, c.status, c.category, c.subcategory, WB.NarrativeClassification.tags(c).join(' ')].join(' '), ui.q))
+    const orderOf = (state) => {
+      const event = state.eventId ? eventById.get(String(state.eventId)) : null;
+      return Number(event && event.order || 0);
+    };
+    const compareState = (left, right) =>
+      chapterOf(left.state) - chapterOf(right.state) ||
+      orderOf(left.state) - orderOf(right.state) ||
+      left.index - right.index;
+    const relationTarget = (state) => WB.characterStateRelationTarget ? WB.characterStateRelationTarget(state) : '';
+    const isRelationState = (state) => Boolean(relationTarget(state));
+    const involvesFocus = (state) => {
+      const ownerId = String(state.characterId || '');
+      const otherId = String(relationTarget(state) || '');
+      if (selected) return ownerId === selected || otherId === selected;
+      return trackedIds.has(ownerId) || trackedIds.has(otherId);
+    };
+    const stateRows = allStates.filter((row) => involvesFocus(row.state)).sort(compareState);
+    const filteredTracked = trackedCharacters.filter((character) => !query ||
+      U.includesText([
+        character.name, character.role, character.identity, character.faction, character.status,
+        character.category, character.subcategory, WB.NarrativeClassification.tags(character).join(' ')
+      ].join(' '), query)
     );
-    const castTabs = [['all', '全部'], ['core', '核心人物'], ['pool', '角色池']].map((x) =>
-      '<button class="wb-view-switch-btn' + (castFilter === x[0] ? ' is-active' : '') + '" type="button" data-people-cast-filter="' + x[0] + '" aria-pressed="' + (castFilter === x[0] ? 'true' : 'false') + '">' + x[1] + ' <span>' + castCounts[x[0]] + '</span></button>'
-    ).join('');
-    const castHint = castFilter === 'core'
-      ? '当前显示一级分类为“核心角色”的人物；未分类角色沿用手动名单标记。'
-      : castFilter === 'pool'
-        ? '已设置其他一级分类的人物列入角色池；未分类角色沿用手动名单标记。'
-        : '一级分类决定已分类人物的名单归属；未分类的旧记录保留原有手动标记。';
-    const selectedChar = findEntity(d, 'character', selected);
-    const relations = explicitCharacterRelations(d, selected);
-    const states = (d.characterStates || []).filter((s) => !selected || s.characterId === selected || characterStateRelationTarget(s) === selected)
-      .sort((a, b) => Number(a.chapterNo || 0) - Number(b.chapterNo || 0));
-    const common = commonAppearanceRows(d, selected);
-    const charOptions = '<option value="">选择人物聚焦</option>' + (d.characters || []).map((c) =>
-      '<option value="' + esc(c.id) + '"' + (c.id === selected ? ' selected' : '') + '>' + esc(c.name) + '</option>'
-    ).join('');
-    const relationHtml = relations.length
-      ? '<div class="wb-relation-list">' + relations.map((r) => relationCard(d, r, { domain: 'people', editorDomain: 'character' })).join('') + '</div>'
-      : '<div class="wb-empty-inline"><strong>还没有明确登记的人物关系。</strong><span>共同出现在一个情节点，不会自动变成信任、敌对或结盟。</span></div>';
-    const stateHtml = states.length
-      ? '<div class="wb-state-list">' + states.map((s) => {
-          const char = findEntity(d, 'character', s.characterId);
-          const ev = s.eventId ? findEntity(d, 'event', s.eventId) : null;
-          return '<article class="wb-state-card"><div class="wb-state-time">' + (s.chapterNo ? '第' + esc(s.chapterNo) + '章' : '时间未定') + (ev ? ' · <a href="#/event/' + esc(ev.id) + '">' + esc(ev.code) + '</a>' : '') + '</div>' +
-            '<div class="wb-state-main">' + (char ? '<a href="#/characters/' + esc(char.id) + '">' + esc(char.name) + '</a>' : '人物已移除') + ' · ' + esc(characterStateDimensionLabel(d, s, selected || s.characterId)) + (selected && s.characterId !== selected ? ' <span class="wb-shared-change">共同关系变化</span>' : '') + '</div>' +
-            '<div class="wb-state-change"><span>' + esc(s.before || '未记录') + '</span><b>→</b><strong>' + esc(s.after || '未记录') + '</strong></div>' +
-            '<div class="wb-relation-meta"><span class="wb-status wb-status-' + esc(s.status || 'pending') + '">' + esc(statusLabel(s.status)) + '</span>' + (s.secret ? '<span class="wb-secret">作者隐藏</span>' : '') + '</div>' +
-            (s.note ? '<p class="wb-relation-note">' + esc(s.note) + '</p>' : '') +
-            '<button class="btn btn-ghost btn-sm" type="button" data-state-edit="' + esc(s.id) + '">编辑变化</button> <button class="btn btn-ghost btn-sm btn-danger-text" type="button" data-state-delete="' + esc(s.id) + '">移除</button>' +
+    const charsForSnapshot = selectedChar ? [selectedChar] : trackedCharacters;
+    const stateRowsForOwner = allStates.filter((row) =>
+      trackedIds.has(String(row.state.characterId || '')) &&
+      (!selected || String(row.state.characterId || '') === selected) &&
+      !isRelationState(row.state)
+    ).sort(compareState);
+    const latestBy = (rows, keyOf) => {
+      const latest = new Map();
+      rows.forEach((row) => latest.set(keyOf(row.state), row));
+      return Array.from(latest.values()).sort((a, b) => compareState(b, a));
+    };
+    const latestStatuses = latestBy(stateRowsForOwner, (state) => String(state.characterId) + '|' + String(state.dimension || ''));
+    const snapshotStatusHtml = charsForSnapshot.length
+      ? '<div class="wb-state-list">' + charsForSnapshot.map((character) => {
+          const personRows = latestStatuses.filter((row) => String(row.state.characterId) === String(character.id));
+          return '<article class="wb-state-card wb-current-person-state"><div class="wb-state-main"><a href="#/characters/' + esc(character.id) + '">' + esc(character.name) + '</a></div>' +
+            '<div class="wb-current-summary"><span>档案状态摘要</span><strong>' + esc(character.status || '尚未填写') + '</strong></div>' +
+            (personRows.length
+              ? '<div class="wb-current-dimensions">' + personRows.map((row) => {
+                  const state = row.state;
+                  const event = state.eventId ? findEntity(d, 'event', state.eventId) : null;
+                  const chapter = state.chapterNo || (event && event.chapterNo);
+                  return '<div class="wb-current-dimension"><span>' + esc(characterStateDimensionLabel(d, state, state.characterId)) + '</span><strong>' + esc(state.after || '未记录') + '</strong><small>' + (chapter ? '第' + esc(chapter) + '章' : '时间未定') + (state.status ? ' · ' + esc(statusLabel(state.status)) : '') + '</small></div>';
+                }).join('') + '</div>'
+              : '<p class="wb-muted wb-current-no-history">尚无按维度记录的状态变化；上方显示人物档案摘要。</p>') +
+            '</article>';
+        }).join('') + '</div>'
+      : '<div class="wb-empty-inline"><strong>当前没有符合条件的追踪人物。</strong><span>可到人物库调整分类，或在人物档案中设置手动追踪。</span><a href="#/characters">打开人物库</a></div>';
+
+    const currentRelationRecords = latestBy(stateRows.filter((row) => isRelationState(row.state)), (state) =>
+      String(state.characterId) + '|' + String(relationTarget(state)) + '|' + String(state.dimension || '')
+    );
+    const currentRelationHtml = [];
+    currentRelationRecords.forEach((row) => {
+      const state = row.state;
+      const from = findEntity(d, 'character', state.characterId);
+      const to = findEntity(d, 'character', relationTarget(state));
+      const event = state.eventId ? findEntity(d, 'event', state.eventId) : null;
+      const chapter = state.chapterNo || (event && event.chapterNo);
+      const dimension = characterStateDimensionLabel(d, state, state.characterId);
+      currentRelationHtml.push(
+        '<article class="wb-state-card wb-current-relation"><div class="wb-relation-pair">' +
+          (from ? '<a class="wb-entity" href="#/characters/' + esc(from.id) + '"><span class="wb-entity-type">关系记录起点</span><strong>' + esc(from.name) + '</strong></a>' : '<span class="wb-entity-missing">人物已移除</span>') +
+          '<span class="wb-relation-verb"><i aria-hidden="true">→</i><strong>' + esc(dimension.replace(/^与.*?的关系(?:\s*[·:：]?\s*)?/, '') || '关系变化') + '</strong><i aria-hidden="true">→</i></span>' +
+          (to ? '<a class="wb-entity" href="#/characters/' + esc(to.id) + '"><span class="wb-entity-type">关系对象</span><strong>' + esc(to.name) + '</strong></a>' : '<span class="wb-entity-missing">人物已移除</span>') +
+        '</div><div class="wb-state-change"><span>前次记录：' + esc(state.before || '未记录') + '</span><b>→</b><strong>' + esc(state.after || '未记录') + '</strong></div>' +
+        '<div class="wb-relation-meta"><span class="wb-status wb-status-' + esc(state.status || 'pending') + '">' + esc(statusLabel(state.status)) + '</span>' + (chapter ? '<span>第' + esc(chapter) + '章</span>' : '<span>时间未定</span>') + (event ? '<a href="#/event/' + esc(event.id) + '">' + esc(event.code || event.title) + '</a>' : '') + '</div>' +
+        (state.note ? '<p class="wb-relation-note">' + esc(state.note) + '</p>' : '') +
+        '<div class="wb-relation-actions"><button class="btn btn-ghost btn-sm" type="button" data-state-edit="' + esc(state.id) + '">编辑变化</button><button class="btn btn-ghost btn-sm btn-danger-text" type="button" data-state-delete="' + esc(state.id) + '">移除</button></div></article>'
+      );
+    });
+    const explicitRelations = (d.relationships || []).filter((relation) =>
+      relation.fromType === 'character' && relation.toType === 'character' &&
+      (!selected
+        ? trackedIds.has(String(relation.fromId)) || trackedIds.has(String(relation.toId))
+        : String(relation.fromId) === selected || String(relation.toId) === selected)
+    );
+    const relationHtml = currentRelationHtml.length || explicitRelations.length
+      ? (explicitRelations.length ? '<h4 class="wb-subsection-title">明确登记的关系</h4><div class="wb-relation-list">' + explicitRelations.map((relation) => relationCard(d, relation, { domain: 'people', editorDomain: 'character' })).join('') + '</div>' : '') +
+        (currentRelationHtml.length ? '<h4 class="wb-subsection-title">由最近关系变化记录呈现</h4><div class="wb-relation-list">' + currentRelationHtml.join('') + '</div>' : '')
+      : '<div class="wb-empty-inline"><strong>还没有当前人物关系记录。</strong><span>关系只来自明确登记或作者记录的关系变化，不从共同出场推断。</span></div>';
+
+    const statusHistory = stateRows.filter((row) => !isRelationState(row.state)).slice().reverse();
+    const statusHistoryHtml = statusHistory.length
+      ? '<div class="wb-state-list">' + statusHistory.map((row) => {
+          const state = row.state;
+          const character = findEntity(d, 'character', state.characterId);
+          const event = state.eventId ? findEntity(d, 'event', state.eventId) : null;
+          const chapter = state.chapterNo || (event && event.chapterNo);
+          return '<article class="wb-state-card"><div class="wb-state-time">' + (chapter ? '第' + esc(chapter) + '章' : '时间未定') + (event ? ' · <a href="#/event/' + esc(event.id) + '">' + esc(event.code || event.title) + '</a>' : '') + '</div>' +
+            '<div class="wb-state-main">' + (character ? '<a href="#/characters/' + esc(character.id) + '">' + esc(character.name) + '</a>' : '人物已移除') + ' · ' + esc(characterStateDimensionLabel(d, state, selected || state.characterId)) + '</div>' +
+            '<div class="wb-state-change"><span>' + esc(state.before || '未记录') + '</span><b>→</b><strong>' + esc(state.after || '未记录') + '</strong></div>' +
+            '<div class="wb-relation-meta"><span class="wb-status wb-status-' + esc(state.status || 'pending') + '">' + esc(statusLabel(state.status)) + '</span>' + (state.secret ? '<span class="wb-secret">作者隐藏</span>' : '') + '</div>' +
+            (state.note ? '<p class="wb-relation-note">' + esc(state.note) + '</p>' : '') +
+            '<div class="wb-relation-actions"><button class="btn btn-ghost btn-sm" type="button" data-state-edit="' + esc(state.id) + '">编辑变化</button><button class="btn btn-ghost btn-sm btn-danger-text" type="button" data-state-delete="' + esc(state.id) + '">移除</button></div>' +
           '</article>';
         }).join('') + '</div>'
-      : '<div class="wb-empty-inline"><strong>还没有人物状态轨迹。</strong><span>记录目标、立场、能力、关系或所知在某个节点前后的变化。</span></div>';
+      : '<div class="wb-empty-inline"><strong>还没有状态变化历史。</strong><span>人物状态可按目标、健康、能力、所知、立场等维度记录，并关联章节或情节点。</span></div>';
 
-    const commonHtml = common.length
-      ? '<div class="wb-common-list">' + common.slice(0, 30).map((row) =>
-          '<article class="wb-common-card"><div><span class="mono">' + esc(row.event.code || row.event.id) + '</span> · <a href="#/event/' + esc(row.event.id) + '">' + esc(row.event.title) + '</a></div><div class="wb-person-chips">' +
-            row.people.map((c) => '<a class="wb-person-chip" href="#/characters/' + esc(c.id) + '">' + esc(c.name) + '</a>').join('') +
-          '</div><small>共同参与情节点；不推断人物立场。</small></article>'
-        ).join('') + '</div>'
-      : '<p class="wb-muted">还没有可展示的共同参与情节点。</p>';
-
-    const peopleList = chars.length
-      ? '<div class="wb-people-grid">' + chars.map((c) => {
-          const relCount = allExplicitRelations(d).filter((r) => r.fromType === 'character' && r.toType === 'character' && ((r.fromId === c.id) || (r.toId === c.id))).length;
-          const eventCount = (d.events || []).filter((e) => (e.participants || []).some((p) => p.characterId === c.id) || (e.purposes || []).some((p) => p.actorId === c.id) || (e.observers || []).some((o) => o.characterId === c.id)).length;
-          return '<a class="wb-person-card" href="#/characters/' + encodeURIComponent(c.id) + '">' +
-            '<span class="wb-person-avatar" style="--person-color:' + esc(c.color || '#9b8a69') + '">' + esc(U.initial(c.name)) + '</span>' +
-            '<span class="wb-person-main"><strong>' + esc(c.name) + '</strong><small>' + esc(c.role || c.identity || '人物') + '</small><span class="wb-person-membership' + (WB.isCoreCharacter(c) ? ' is-core' : ' is-pool') + '">' + (WB.isCoreCharacter(c) ? '核心人物' : '角色池') + '</span></span>' +
-            ((c.category || c.subcategory || WB.NarrativeClassification.tags(c).length) ? '<span class="wb-person-classification">' + [c.category, c.subcategory].filter(Boolean).map((text) => '<i>' + esc(text) + '</i>').join('') + WB.NarrativeClassification.tags(c).slice(0, 3).map((tag) => '<i class="is-tag">#' + esc(tag) + '</i>').join('') + '</span>' : '') +
-            '<span class="wb-person-stats">' + relCount + ' 条关系 · ' + eventCount + ' 个节点</span>' +
-          '</a>';
+    const relationshipHistory = stateRows.filter((row) => isRelationState(row.state)).slice().reverse();
+    const relationshipHistoryHtml = relationshipHistory.length
+      ? '<div class="wb-state-list">' + relationshipHistory.map((row) => {
+          const state = row.state;
+          const owner = findEntity(d, 'character', state.characterId);
+          const other = findEntity(d, 'character', relationTarget(state));
+          const event = state.eventId ? findEntity(d, 'event', state.eventId) : null;
+          const chapter = state.chapterNo || (event && event.chapterNo);
+          return '<article class="wb-state-card"><div class="wb-state-time">' + (chapter ? '第' + esc(chapter) + '章' : '时间未定') + (event ? ' · <a href="#/event/' + esc(event.id) + '">' + esc(event.code || event.title) + '</a>' : '') + '</div>' +
+            '<div class="wb-state-main">' + (owner ? '<a href="#/characters/' + esc(owner.id) + '">' + esc(owner.name) + '</a>' : '人物已移除') + ' → ' + (other ? '<a href="#/characters/' + esc(other.id) + '">' + esc(other.name) + '</a>' : '人物已移除') + ' · ' + esc(characterStateDimensionLabel(d, state, state.characterId)) + '</div>' +
+            '<div class="wb-state-change"><span>' + esc(state.before || '未记录') + '</span><b>→</b><strong>' + esc(state.after || '未记录') + '</strong></div>' +
+            '<div class="wb-relation-meta"><span class="wb-status wb-status-' + esc(state.status || 'pending') + '">' + esc(statusLabel(state.status)) + '</span>' + (state.secret ? '<span class="wb-secret">作者隐藏</span>' : '') + '</div>' +
+            (state.note ? '<p class="wb-relation-note">' + esc(state.note) + '</p>' : '') +
+            '<div class="wb-relation-actions"><button class="btn btn-ghost btn-sm" type="button" data-state-edit="' + esc(state.id) + '">编辑变化</button><button class="btn btn-ghost btn-sm btn-danger-text" type="button" data-state-delete="' + esc(state.id) + '">移除</button></div>' +
+          '</article>';
         }).join('') + '</div>'
-      : '<div class="wb-empty card"><div class="wb-empty-icon">' + ic('users', 23) + '</div><h3>还没有人物</h3><p>先建立人物，再把人物关系、状态变化和参与节点连起来。</p><button class="btn btn-primary" id="people-empty-new" type="button">新增人物</button></div>';
+      : '<div class="wb-empty-inline"><strong>还没有关系变化历史。</strong><span>记录具体人物对、方向、关系类型及其章节变化；不同关系可以并存。</span></div>';
 
+    const modeLabel = (character) => {
+      const mode = WB.characterTrackingMode(character);
+      if (mode === 'on') return '手动追踪';
+      if (mode === 'off') return '手动不追踪';
+      return character.category ? '跟随分类默认' : '沿用旧人物标记';
+    };
+    const trackedPeopleHtml = filteredTracked.length
+      ? '<div class="wb-people-grid">' + filteredTracked.map((character) => {
+          const selectedClass = String(character.id) === selected ? ' is-selected' : '';
+          const category = [character.category, character.subcategory].filter(Boolean).join(' · ');
+          return '<article class="wb-person-card' + selectedClass + '">' +
+            '<span class="wb-person-avatar" style="--person-color:' + esc(character.color || '#9b8a69') + '">' + esc(U.initial(character.name)) + '</span>' +
+            '<span class="wb-person-main"><strong>' + esc(character.name) + '</strong><small>' + esc(character.role || character.identity || '人物') + '</small><span class="wb-person-membership is-tracked">' + esc(modeLabel(character)) + '</span></span>' +
+            '<span class="wb-person-classification">' + (category ? '<i>' + esc(category) + '</i>' : '<i>旧人物 · 未分类</i>') + WB.NarrativeClassification.tags(character).slice(0, 3).map((tag) => '<i class="is-tag">#' + esc(tag) + '</i>').join('') + '</span>' +
+            '<span class="wb-person-stats">' + esc(character.status || '档案状态待补') + '</span>' +
+            '<span class="wb-person-card-actions"><button class="btn btn-ghost btn-sm" type="button" data-people-focus="' + esc(character.id) + '">' + (String(character.id) === selected ? '正在聚焦' : '查看轨迹') + '</button><button class="btn btn-ghost btn-sm" type="button" data-tracking-edit="' + esc(character.id) + '">编辑追踪</button></span>' +
+          '</article>';
+        }).join('') + '</div>'
+      : '<div class="wb-empty-inline"><strong>' + (trackedCharacters.length ? '没有匹配的追踪人物。' : '当前没有追踪中的人物。') + '</strong><span>分类提供新人物的默认追踪规则；未分类旧人物沿用原名单标记。可在人物库打开档案调整追踪状态。</span><a href="#/characters">打开人物库</a></div>';
+
+    const charOptions = '<option value="">全部追踪人物</option>' + trackedCharacters.map((character) =>
+      '<option value="' + esc(character.id) + '"' + (String(character.id) === selected ? ' selected' : '') + '>' + esc(character.name) + '</option>'
+    ).join('');
+    const currentFocusLabel = selectedChar ? esc(selectedChar.name) : '全部追踪人物';
     const html =
       personSubnav('people') +
-      '<section class="wb-page-intro"><div><span class="eyebrow">人物 · 故事中的行动与变化</span><h2>' + (selectedChar ? esc(selectedChar.name) + ' 的人物看板' : '人物看板') + '</h2><p>从人物进入统一工作区，查看并继续整理关系、状态变化与故事中的行动。</p></div><div class="wb-intro-actions"><button class="btn btn-primary" id="people-add-character" type="button">' + ic('plus', 16) + ' 新增人物</button><button class="btn btn-secondary" type="button" data-manage-narrative-taxonomy="character">管理人物分类</button><button class="btn btn-secondary" id="people-add-relation" type="button">' + ic('link', 16) + ' 建立人物关系</button><button class="btn btn-secondary" id="people-add-state" type="button">' + ic('spark', 16) + ' 记录状态变化</button></div></section>' +
-      '<div class="wb-filterbar"><label class="wb-filter-select"><span>聚焦人物</span><select id="people-character">' + charOptions + '</select></label><label class="wb-filter-select"><span>一级分类</span><select id="people-category">' + categoryOptions + '</select></label><label class="wb-filter-select"><span>二级分类</span><select id="people-subcategory"' + (category ? '' : ' disabled') + '>' + subcategoryOptions + '</select></label><label class="wb-filter-select"><span>当前状态</span><select id="people-status">' + statusOptions + '</select></label><div class="wb-search"><span>' + ic('search', 15) + '</span><input id="people-q" type="search" value="' + esc(ui.q || '') + '" placeholder="搜索人物、分类、标签"></div><div class="wb-view-switch" role="group" aria-label="筛选人物类别">' + castTabs + '</div><p class="wb-cast-filter-hint">' + castHint + '</p></div>' +
-      '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物之间的明确关系</h3><p>信任、对立、结盟、师承等关系可以附带章节范围和确认状态。</p></div><span class="wb-count">' + relations.length + ' 条</span></div>' + relationHtml + '</section>' +
-      '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物状态轨迹' + (selectedChar ? ' · ' + esc(selectedChar.name) : '') + '</h3><p>关注人物在什么时候发生了什么变化，而不是只看最终档案。</p></div><button class="btn btn-secondary btn-sm" id="people-state-new" type="button">记录变化</button></div>' + stateHtml + '</section>' +
-      '<details class="wb-section wb-disclosure"><summary>共同参与的情节点 <span>这是共同出场证据，不等同于人物关系</span></summary>' + commonHtml + '</details>' +
-      '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物名单</h3><p>一级分类为“核心角色”时列入核心人物；选择其他分类则列入角色池，未分类记录保留原手动标记。</p></div><div class="wb-inline-actions"><span class="wb-count">' + chars.length + ' / ' + (d.characters || []).length + ' 位</span><button class="btn btn-secondary btn-sm" id="people-new" type="button">新增人物</button></div></div>' + peopleList +
-      '</section>';
+      '<section class="wb-page-intro"><div><span class="eyebrow">人物 · 追踪状态与变化</span><h2>' + (selectedChar ? currentFocusLabel + ' · 人物看板' : '人物看板') + '</h2><p>只聚焦追踪名单。档案摘要、状态轨迹、当前关系和关系变化历史分开呈现；没有记录的内容不会自动推断。</p></div><div class="wb-intro-actions"><button class="btn btn-primary" id="people-add-character" type="button">' + ic('plus', 16) + ' 新增人物</button><button class="btn btn-secondary" id="people-add-relation" type="button">' + ic('link', 16) + ' 建立人物关系</button><button class="btn btn-secondary" id="people-add-state" type="button">' + ic('spark', 16) + ' 记录状态变化</button></div></section>' +
+      '<div class="wb-filterbar"><label class="wb-filter-select"><span>聚焦人物</span><select id="people-character">' + charOptions + '</select></label><div class="wb-search"><span>' + ic('search', 15) + '</span><input id="people-q" type="search" value="' + esc(query) + '" placeholder="搜索追踪人物"></div><span class="wb-filter-count">' + trackedCharacters.length + ' 位追踪人物</span></div>' +
+      '<section class="wb-section"><div class="wb-section-heading"><div><h3>追踪名单</h3><p>已分类人物跟随分类默认值；未分类旧人物沿用原标记。手动追踪或不追踪不会改写人物分类。</p></div><span class="wb-count">' + filteredTracked.length + ' / ' + trackedCharacters.length + ' 位</span></div>' + trackedPeopleHtml + '</section>' +
+      '<section class="wb-section"><div class="wb-section-heading"><div><h3>当前状态' + (selectedChar ? ' · ' + currentFocusLabel : '') + '</h3><p>显示人物档案摘要及各状态维度最近一次记录；轨迹记录保留章节锚点和确认状态。</p></div><button class="btn btn-secondary btn-sm" id="people-state-new" type="button">记录变化</button></div>' + snapshotStatusHtml + '</section>' +
+      '<section class="wb-section"><div class="wb-section-heading"><div><h3>状态变化历史</h3><p>仅显示追踪人物相关记录；关系变化单列，避免与一般状态混在一起。</p></div><span class="wb-count">' + statusHistory.length + ' 条</span></div>' + statusHistoryHtml + '</section>' +
+      '<section class="wb-section"><div class="wb-section-heading"><div><h3>当前关系' + (selectedChar ? ' · ' + currentFocusLabel : '') + '</h3><p>合并查看明确登记关系与关系变化记录的最近状态；方向和关系类型分别保留。</p></div><span class="wb-count">' + (explicitRelations.length + currentRelationRecords.length) + ' 条</span></div>' + relationHtml + '</section>' +
+      '<section class="wb-section"><div class="wb-section-heading"><div><h3>关系变化历史</h3><p>按人物对保留每次变化，不用最新关系覆盖过去的关系记录。</p></div><span class="wb-count">' + relationshipHistory.length + ' 条</span></div>' + relationshipHistoryHtml + '</section>';
 
     return {
       title: '人物看板',
-      subtitle: '从人物进入统一工作区，继续整理关系、变化与故事行动',
+      subtitle: '追踪人物的当前状态、关系与变化历史',
       html: html,
       mount: function (rootEl) {
         const addRelation = () => relationEditor('character', null, selected ? { fromType: 'character', fromId: selected } : { fromType: 'character' });
         rootEl.querySelector('#people-add-character')?.addEventListener('click', () => WB.Edit.character(null));
-        rootEl.querySelector('[data-manage-narrative-taxonomy="character"]')?.addEventListener('click', () => WB.openNarrativeClassificationManager('character'));
         rootEl.querySelector('#people-add-relation')?.addEventListener('click', addRelation);
         rootEl.querySelector('#people-add-state')?.addEventListener('click', () => stateEditor(selected, null));
         rootEl.querySelector('#people-state-new')?.addEventListener('click', () => stateEditor(selected, null));
-        rootEl.querySelector('#people-new')?.addEventListener('click', () => WB.Edit.character(null));
-        rootEl.querySelector('#people-empty-new')?.addEventListener('click', () => WB.Edit.character(null));
-        rootEl.querySelector('#people-character')?.addEventListener('change', (e) => { ui.character = e.target.value; ctx.render(); });
-        rootEl.querySelector('#people-category')?.addEventListener('change', (e) => { ui.category = e.target.value; ui.subcategory = ''; ctx.render(); });
-        rootEl.querySelector('#people-subcategory')?.addEventListener('change', (e) => { ui.subcategory = e.target.value; ctx.render(); });
-        rootEl.querySelector('#people-status')?.addEventListener('change', (e) => { ui.status = e.target.value; ctx.render(); });
-        rootEl.querySelectorAll('[data-people-cast-filter]').forEach((btn) => btn.addEventListener('click', () => { ui.castFilter = btn.dataset.peopleCastFilter; ctx.render(); }));
-        rootEl.querySelector('#people-q')?.addEventListener('input', (e) => { ui.q = e.target.value; ctx.render(); });
-        rootEl.querySelectorAll('[data-state-edit]').forEach((btn) => btn.addEventListener('click', () => {
-          const state = (ctx.data.characterStates || []).find((s) => s.id === btn.dataset.stateEdit);
+        rootEl.querySelector('#people-character')?.addEventListener('change', (event) => { ui.character = event.target.value; ctx.render(); });
+        rootEl.querySelector('#people-q')?.addEventListener('input', (event) => { ui.q = event.target.value; ctx.render(); });
+        rootEl.querySelectorAll('[data-people-focus]').forEach((button) => button.addEventListener('click', () => {
+          ui.character = button.dataset.peopleFocus;
+          ctx.render();
+        }));
+        rootEl.querySelectorAll('[data-tracking-edit]').forEach((button) => button.addEventListener('click', () => {
+          const character = (ctx.data.characters || []).find((item) => String(item.id) === String(button.dataset.trackingEdit));
+          if (character) WB.Edit.character(character);
+        }));
+        rootEl.querySelectorAll('[data-state-edit]').forEach((button) => button.addEventListener('click', () => {
+          const state = (ctx.data.characterStates || []).find((item) => String(item.id) === String(button.dataset.stateEdit));
           if (state) stateEditor(state.characterId, state);
         }));
-        rootEl.querySelectorAll('[data-state-delete]').forEach((btn) => btn.addEventListener('click', async () => {
+        rootEl.querySelectorAll('[data-state-delete]').forEach((button) => button.addEventListener('click', async () => {
           const ok = await UI.confirm({ title: '移除状态变化', message: '确定移除这条人物状态变化？', confirmText: '移除', danger: true });
-          if (ok) WB.Store.deleteCharacterState(btn.dataset.stateDelete);
+          if (ok) WB.Store.deleteCharacterState(button.dataset.stateDelete);
         }));
         bindRelationActions(rootEl, ctx);
       }
     };
   };
-
   function oldWorldAssociations(data, item) {
     const rows = [];
     (item.relatedEventIds || []).forEach((id) => {

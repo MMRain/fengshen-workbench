@@ -7,106 +7,103 @@
 
   function sortedEvents(data) { return data.events.slice().sort((a, b) => (a.order || 0) - (b.order || 0)); }
 
+
   // ============================================================
   // Characters list
   // ============================================================
   Views.characters = function (ctx) {
     const d = ctx.data;
-    const ui = ctx.ui.characters || (ctx.ui.characters = { q: '', filter: 'all', tier: '', status: '', category: '', subcategory: '' });
+    const ui = ctx.ui.characters || (ctx.ui.characters = { q: '', status: '', category: '', subcategory: '' });
     const q = ui.q || '';
-    const filter = ui.filter || 'all';
-    const tier = ui.tier || '';
     const status = ui.status || '';
     const category = ui.category || '';
     const subcategory = ui.subcategory || '';
     const taxonomy = WB.getNarrativeTaxonomy('character', d);
+    const categoryNames = Array.from(new Set(taxonomy.map((item) => item.title).concat(
+      (d.characters || []).map((character) => String(character.category || '').trim()).filter(Boolean)
+    )));
     const activeCategory = taxonomy.find((item) => item.title === category);
-    const categoryOptions = '<option value="">全部一级分类</option>' + taxonomy.map((item) => '<option value="' + esc(item.title) + '"' + (category === item.title ? ' selected' : '') + '>' + esc(item.title) + '</option>').join('');
-    const subcategoryOptions = '<option value="">全部二级分类</option>' + (activeCategory ? activeCategory.subcategories : []).map((item) => '<option value="' + esc(item) + '"' + (subcategory === item ? ' selected' : '') + '>' + esc(item) + '</option>').join('');
-    const statusOptions = '<option value="">全部状态</option>' + Array.from(new Set((d.characters || []).map((character) => String(character.status || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'zh-CN')).map((value) => '<option value="' + esc(value) + '"' + (status === value ? ' selected' : '') + '>' + esc(value) + '</option>').join('');
-    const recordTags = (c) => WB.NarrativeClassification.tags(c);
-    const match = (c) => {
-      if (filter === 'core' && !WB.isCoreCharacter(c)) return false;
-      if (filter === 'pool' && WB.isCoreCharacter(c)) return false;
-      if (tier && !(c.tier || '').includes(tier)) return false;
-      if (status && c.status !== status) return false;
-      if (category && c.category !== category) return false;
-      if (subcategory && c.subcategory !== subcategory) return false;
-      if (q) {
-        const hay = [c.name, c.role, c.identity, c.faction, c.tier, c.status, c.summary, c.goal, c.abilities, c.authorTruth, c.readerKnown, c.poolDetail, c.category, c.subcategory, recordTags(c).join(' ')].join(' ');
-        if (!U.includesText(hay, q)) return false;
-      }
-      return true;
-    };
-    const core = d.characters.filter((c) => WB.isCoreCharacter(c) && match(c));
-    const pool = d.characters.filter((c) => !WB.isCoreCharacter(c) && match(c));
-
-    const eventCount = (c) => {
-      let n = 0;
-      for (const e of d.events) {
-        const hit = (e.participants || []).some((p) => p.characterId === c.id) || (e.purposes || []).some((p) => p.actorId === c.id) || (e.observers || []).some((o) => o.characterId === c.id);
-        if (hit) n += 1;
-      }
-      return n;
-    };
-    const threadCount = (c) => d.threads.filter((t) => (t.characterIds || []).includes(c.id)).length;
-
-    const coreHtml = core.length ? '<div class="char-grid">' + core.map((c) =>
-      '<a class="char-card" href="#/characters/' + encodeURIComponent(c.id) + '" style="--accent:' + esc(c.color || '#999') + '">' +
-        '<div class="char-card-head"><span class="avatar">' + esc(U.initial(c.name)) + '</span><div class="char-card-title"><h3>' + esc(c.name) + (c.secret ? ' ' + ic('lock', 13) : '') + '</h3><p>' + esc(c.role || '') + '</p></div></div>' +
-        '<div class="char-tags"><span class="badge bd-gray">' + esc(c.tier || '未分级') + '</span>' + (c.identity ? '<span class="role-tag">' + esc(c.identity) + '</span>' : '') +
-          [c.category, c.subcategory].filter(Boolean).map((text) => '<span class="wb-taxonomy-chip">' + esc(text) + '</span>').join('') +
-          recordTags(c).slice(0, 3).map((tag) => '<span class="wb-taxonomy-chip is-tag">#' + esc(tag) + '</span>').join('') + '</div>' +
-        '<p class="char-summary">' + esc(U.truncate(c.summary || '', 96)) + '</p>' +
-        '<div class="char-foot"><span class="char-status">' + esc(c.status || '') + '</span><span class="muted">' + eventCount(c) + ' 起事件 · ' + threadCount(c) + ' 条故事线</span></div>' +
-      '</a>'
-    ).join('') + '</div>' : '';
-
-    const poolHtml = pool.length ? '<div class="pool-grid">' + pool.map((c) =>
-      '<a class="pool-card" href="#/characters/' + encodeURIComponent(c.id) + '" style="--accent:' + esc(c.color || '#999') + '">' +
-        '<span class="avatar avatar-sm">' + esc(U.initial(c.name)) + '</span>' +
-        '<span class="pool-main"><strong>' + esc(c.name) + '</strong><small>' + esc(U.truncate(c.summary || c.role || '', 42)) + '</small></span>' +
-        '<span class="pool-tags"><span class="badge bd-gray">' + esc((c.tier || '').replace(' · 角色池', '')) + '</span>' + [c.category, c.subcategory].filter(Boolean).map((text) => '<i class="wb-taxonomy-chip">' + esc(text) + '</i>').join('') + recordTags(c).slice(0, 2).map((tag) => '<i class="wb-taxonomy-chip is-tag">#' + esc(tag) + '</i>').join('') + '</span>' +
-      '</a>'
-    ).join('') + '</div>' : '';
-
-    const filterTabs = [['all', '全部'], ['core', '核心角色'], ['pool', '角色池']].map((x) =>
-      '<button type="button" class="tab-btn' + (filter === x[0] ? ' is-active' : '') + '" data-char-filter="' + x[0] + '">' + x[1] + '</button>'
+    const subcategoryNames = activeCategory ? activeCategory.subcategories : [];
+    const categoryOptions = '<option value="">全部叙事分类</option>' + categoryNames.map((name) =>
+      '<option value="' + esc(name) + '"' + (category === name ? ' selected' : '') + '>' + esc(name) + '</option>'
     ).join('');
+    const subcategoryOptions = '<option value="">全部二级分类</option>' + subcategoryNames.map((name) =>
+      '<option value="' + esc(name) + '"' + (subcategory === name ? ' selected' : '') + '>' + esc(name) + '</option>'
+    ).join('');
+    const statusOptions = '<option value="">全部档案状态</option>' + Array.from(new Set((d.characters || [])
+      .map((character) => String(character.status || '').trim()).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, 'zh-CN'))
+      .map((value) => '<option value="' + esc(value) + '"' + (status === value ? ' selected' : '') + '>' + esc(value) + '</option>')
+      .join('');
+    const recordTags = (character) => WB.NarrativeClassification.tags(character);
+    const matches = (character) => {
+      if (category && String(character.category || '') !== category) return false;
+      if (subcategory && String(character.subcategory || '') !== subcategory) return false;
+      if (status && character.status !== status) return false;
+      if (!q) return true;
+      const haystack = [
+        character.name, character.id, character.role, character.identity, character.faction,
+        character.tier, character.status, character.summary, character.goal, character.abilities,
+        character.authorTruth, character.readerKnown, character.category, character.subcategory,
+        recordTags(character).join(' ')
+      ].join(' ');
+      return U.includesText(haystack, q);
+    };
+    const filtered = (d.characters || []).filter(matches);
+    const eventCount = (character) => (d.events || []).filter((event) =>
+      (event.participants || []).some((person) => person.characterId === character.id) ||
+      (event.purposes || []).some((purpose) => purpose.actorId === character.id) ||
+      (event.observers || []).some((observer) => observer.characterId === character.id)
+    ).length;
+    const threadCount = (character) => (d.threads || []).filter((thread) =>
+      (thread.characterIds || []).includes(character.id)
+    ).length;
+    const trackingLabel = (character) => WB.isCharacterTracked(character) ? '看板追踪中' : '未追踪';
+    const characterCard = (character) =>
+      '<a class="char-card wb-library-card" href="#/characters/' + encodeURIComponent(character.id) + '" style="--accent:' + esc(character.color || '#999') + '">' +
+        '<div class="char-card-head"><span class="avatar">' + esc(U.initial(character.name)) + '</span><div class="char-card-title"><h3>' + esc(character.name || character.id) + (character.secret ? ' ' + ic('lock', 13) : '') + '</h3><p>' + esc(character.role || character.identity || '') + '</p></div></div>' +
+        '<div class="char-tags">' +
+          (character.subcategory ? '<span class="wb-taxonomy-chip">' + esc(character.subcategory) + '</span>' : '') +
+          recordTags(character).slice(0, 4).map((tag) => '<span class="wb-taxonomy-chip is-tag">#' + esc(tag) + '</span>').join('') +
+          '<span class="wb-library-tracking' + (WB.isCharacterTracked(character) ? ' is-tracked' : '') + '">' + trackingLabel(character) + '</span>' +
+        '</div>' +
+        '<p class="char-summary">' + esc(U.truncate(character.summary || '', 110)) + '</p>' +
+        '<div class="char-foot"><span class="char-status">' + esc(character.status || '状态待补') + '</span><span class="muted">' + eventCount(character) + ' 个情节点 · ' + threadCount(character) + ' 条故事线</span></div>' +
+      '</a>';
 
-    let content = '';
-    if (core.length) content += '<section class="section-block"><h3 class="sec-title">' + ic('users', 17) + ' 核心人物角色 <span class="muted">' + core.length + ' 位</span></h3>' + coreHtml + '</section>';
-    if (pool.length) content += '<section class="section-block"><h3 class="sec-title">' + ic('layers', 17) + ' 角色池 <span class="muted">' + pool.length + ' 位 · 重要能力者候选，非最终参赛名单</span></h3>' + poolHtml + '</section>';
-    if (!core.length && !pool.length) content = '<div class="card">' + UI.empty('没有符合条件的角色。', 'characters') + '</div>';
+    const groups = categoryNames.map((name) => ({
+      name: name,
+      people: filtered.filter((character) => String(character.category || '').trim() === name)
+    })).filter((group) => group.people.length);
+    const unclassified = filtered.filter((character) => !String(character.category || '').trim());
+    if (unclassified.length) groups.push({ name: '未分类（保留旧人物）', people: unclassified });
+
+    const content = groups.length
+      ? groups.map((group) =>
+          '<section class="section-block wb-library-group"><h3 class="sec-title">' + ic('users', 17) + ' ' + esc(group.name) + ' <span class="muted">' + group.people.length + ' 位</span></h3>' +
+          '<div class="char-grid wb-character-library-grid">' + group.people.map(characterCard).join('') + '</div></section>'
+        ).join('')
+      : '<div class="card">' + UI.empty('没有符合条件的人物。', 'characters') + '</div>';
 
     const html =
-      '<div class="toolbar card">' +
-        '<div class="tab-row">' + filterTabs + '</div>' +
-        '<div class="search-field">' + ic('search', 16) + '<input id="f-chars-q" type="search" placeholder="搜索姓名、身份、能力、分类、标签…" value="' + esc(q) + '"></div>' +
-        '<div class="toolbar-selects"><select id="f-chars-tier"><option value="">全部档位</option>' + ['一档', '二档', '三档'].map((t) => '<option value="' + t + '"' + (tier === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select><select id="f-chars-status">' + statusOptions + '</select><select id="f-chars-category">' + categoryOptions + '</select><select id="f-chars-subcategory"' + (category ? '' : ' disabled') + '>' + subcategoryOptions + '</select></div>' +
-        '<div class="toolbar-actions"><button class="btn btn-secondary btn-sm" type="button" data-manage-narrative-taxonomy="character">管理人物分类</button><button class="btn btn-primary btn-sm" id="char-new" type="button">' + ic('plus', 15) + ' 新建角色</button></div>' +
-      '</div>' +
+      '<section class="wb-page-intro"><div><span class="eyebrow">人物 · 按叙事分量整理</span><h2>人物库</h2><p>分类只表示人物在整部作品中的叙事分量；标签用于补充阵营、身份、视角等横向信息。追踪状态独立管理。</p></div><div class="wb-intro-actions"><button class="btn btn-secondary" type="button" data-manage-narrative-taxonomy="character">管理人物分类</button><button class="btn btn-primary" id="char-new" type="button">' + ic('plus', 16) + ' 新增人物</button></div></section>' +
+      '<div class="wb-filterbar wb-library-filterbar"><label class="wb-filter-select"><span>叙事分类</span><select id="f-chars-category">' + categoryOptions + '</select></label><label class="wb-filter-select"><span>细分分类</span><select id="f-chars-subcategory"' + (category ? '' : ' disabled') + '>' + subcategoryOptions + '</select></label><label class="wb-filter-select"><span>档案状态</span><select id="f-chars-status">' + statusOptions + '</select></label><div class="wb-search"><span>' + ic('search', 15) + '</span><input id="f-chars-q" type="search" placeholder="搜索姓名、身份、简介、标签…" value="' + esc(q) + '"></div><span class="wb-filter-count">' + filtered.length + ' / ' + (d.characters || []).length + ' 位人物</span></div>' +
       content;
 
     return {
-      title: '人物列表', subtitle: '人物一级分类决定核心人物 / 角色池归属；未分类旧记录保留原有手动标记。',
+      title: '人物库',
+      subtitle: '按叙事分量归类人物；未分类旧记录保持原样',
       html: html,
       mount: function (rootEl) {
-        const qEl = rootEl.querySelector('#f-chars-q');
-        if (qEl) qEl.addEventListener('input', (e) => { ui.q = e.target.value; ctx.render(); });
-        rootEl.querySelectorAll('[data-char-filter]').forEach((b) => b.addEventListener('click', () => { ui.filter = b.dataset.charFilter; ctx.render(); }));
-        const tEl = rootEl.querySelector('#f-chars-tier');
-        if (tEl) tEl.addEventListener('change', (e) => { ui.tier = e.target.value; ctx.render(); });
-        rootEl.querySelector('#f-chars-status')?.addEventListener('change', (e) => { ui.status = e.target.value; ctx.render(); });
-        rootEl.querySelector('#f-chars-category')?.addEventListener('change', (e) => { ui.category = e.target.value; ui.subcategory = ''; ctx.render(); });
-        rootEl.querySelector('#f-chars-subcategory')?.addEventListener('change', (e) => { ui.subcategory = e.target.value; ctx.render(); });
+        rootEl.querySelector('#f-chars-q')?.addEventListener('input', (event) => { ui.q = event.target.value; ctx.render(); });
+        rootEl.querySelector('#f-chars-status')?.addEventListener('change', (event) => { ui.status = event.target.value; ctx.render(); });
+        rootEl.querySelector('#f-chars-category')?.addEventListener('change', (event) => { ui.category = event.target.value; ui.subcategory = ''; ctx.render(); });
+        rootEl.querySelector('#f-chars-subcategory')?.addEventListener('change', (event) => { ui.subcategory = event.target.value; ctx.render(); });
         rootEl.querySelector('[data-manage-narrative-taxonomy="character"]')?.addEventListener('click', () => WB.openNarrativeClassificationManager('character'));
-        const add = rootEl.querySelector('#char-new');
-        if (add) add.addEventListener('click', () => WB.Edit.character(null));
+        rootEl.querySelector('#char-new')?.addEventListener('click', () => WB.Edit.character(null));
       }
     };
   };
-
   // ============================================================
   // Character detail
   // ============================================================
@@ -268,7 +265,7 @@
           (c.readerKnown ? '<section>' + UI.layerBox({ kind: 'reader', label: '读者目前已知', text: c.readerKnown }) + '</section>' : '') +
           (c.openNote ? '<section><span>待定边界 / 创作提醒</span><p>' + esc(c.openNote) + '</p></section>' : '') +
         '</div>' +
-        (c.poolDetail ? '<details class="card details-card"><summary><span>' + ic('book', 16) + ' 角色池原始设定详档</span><span class="muted">展开查看</span></summary><div class="prose pre-line">' + esc(c.poolDetail) + '</div></details>' : '') +
+        (c.poolDetail ? '<details class="card details-card"><summary><span>' + ic('book', 16) + ' 历史角色池资料</span><span class="muted">旧字段保留，不参与人物分类或追踪</span></summary><div class="prose pre-line">' + esc(c.poolDetail) + '</div></details>' : '') +
         ((c.sources || []).length ? '<div class="sources-row"><span class="muted">资料来源：</span>' + c.sources.map((s) => '<span class="tag">' + esc(s) + '</span>').join('') + '</div>' : '') +
       '</div></details>';
 
@@ -288,13 +285,13 @@
       : '';
 
     const html =
-      '<div class="detail-nav"><a class="crumb" href="#/people">' + ic('arrowLeft', 15) + ' 返回人物看板</a><div class="pager">' +
+      '<div class="detail-nav"><a class="crumb" href="#/characters">' + ic('arrowLeft', 15) + ' 返回人物库</a><div class="pager">' +
         (prev ? '<a class="btn btn-ghost btn-sm" href="#/characters/' + encodeURIComponent(prev.id) + '">' + ic('arrowLeft', 14) + ' ' + esc(prev.name) + '</a>' : '') +
         (next ? '<a class="btn btn-ghost btn-sm" href="#/characters/' + encodeURIComponent(next.id) + '">' + esc(next.name) + ' ' + ic('chevronRight', 14) + '</a>' : '') +
       '</div></div>' +
       '<section class="detail-hero card char-hero" style="--accent:' + esc(c.color || '#999') + '">' +
         '<div class="char-hero-main"><span class="avatar avatar-lg">' + esc(U.initial(c.name)) + '</span>' +
-          '<div><div class="detail-kicker"><span class="badge bd-gray">' + esc(c.tier || '未分级') + '</span>' + (c.inPool ? '<span class="badge bd-gold">角色池 #' + esc(c.poolNo || '—') + '</span>' : '') + (c.secret ? UI.secretBadge('隐藏设定') : '') + '</div>' +
+          '<div><div class="detail-kicker">' + [c.category, c.subcategory].filter(Boolean).map((value) => '<span class="wb-taxonomy-chip">' + esc(value) + '</span>').join('') + '<span class="wb-library-tracking' + (WB.isCharacterTracked(c) ? ' is-tracked' : '') + '">' + (WB.isCharacterTracked(c) ? '看板追踪中' : '未追踪') + '</span>' + (c.tier ? '<span class="wb-legacy-tier">旧级别记录 · ' + esc(c.tier) + '</span>' : '') + (c.secret ? UI.secretBadge('隐藏设定') : '') + '</div>' +
           '<h2>' + esc(c.name) + '</h2><p class="char-role-line">' + esc([c.role, c.identity, c.faction].filter(Boolean).join(' · ')) + '</p></div></div>' +
         '<div class="detail-meta"><div><span>出场 / 行动</span><strong>' + activityEvents.length + ' 个情节点</strong></div><div><span>明确人物关系</span><strong>' + characterRelations.length + ' 条</strong></div><div><span>状态变化</span><strong>' + states.length + ' 条</strong></div><div><span>关联故事线</span><strong>' + threads.length + ' 条</strong></div></div>' +
         '<div class="detail-actions"><button class="btn btn-primary btn-sm" id="char-edit" type="button">' + ic('edit', 15) + ' 编辑人物</button><button class="btn btn-ghost btn-sm btn-danger-text" id="char-del" type="button">' + ic('trash', 15) + ' 删除人物</button></div>' +
@@ -313,7 +310,7 @@
 
     return {
       title: c.name,
-      subtitle: '人物工作区 · ' + [c.role, c.tier].filter(Boolean).join(' · '),
+      subtitle: '人物档案 · ' + [c.role, c.category, c.subcategory].filter(Boolean).join(' · '),
       html: html,
       mount: function (rootEl) {
         const workspaceTabButtons = Array.from(rootEl.querySelectorAll('[data-char-tab]'));

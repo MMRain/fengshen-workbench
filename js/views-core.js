@@ -45,15 +45,15 @@
     const S = WB.Store;
     const total = d.events.length;
     const draftCount = d.events.filter((e) => !e.status || e.status === 'draft').length;
-    const coreChars = d.characters.filter(WB.isCoreCharacter).length;
-    const poolChars = d.characters.length - coreChars;
+    const trackedChars = d.characters.filter(WB.isCharacterTracked).length;
+    const untrackedChars = d.characters.length - trackedChars;
     const highQList = d.openQuestions.filter((q) => q.priority === '高' && q.status === 'open');
     const openQ = d.openQuestions.filter((q) => q.status === 'open' || !q.status).length;
     const main = d.threads.find((t) => t.type === 'main') || d.threads[0];
     const mainEvents = main ? (main.eventIds || []).map((id) => eventOf(d, id)).filter(Boolean) : [];
     const worlds = d.world.filter((w) => w.kind !== 'setting');
     const settings = d.world.filter((w) => w.kind === 'setting');
-    const coreList = d.characters.filter(WB.isCoreCharacter);
+    const trackedList = d.characters.filter(WB.isCharacterTracked);
     const draftChapters = d.chapters.filter((c) => c.kind === 'draft').length;
     const secretChars = d.characters.filter((c) => c.secret).length + d.world.filter((w) => w.secret).length;
     const secretParticipants = d.events.reduce((n, e) => n + (e.participants || []).filter((p) => p.secret).length, 0);
@@ -107,7 +107,7 @@
     const settingRows = settings.slice(0, 4).map((w) =>
       glimpseRow('#/world/' + encodeURIComponent(w.id), w.title, w.secret ? UI.secretBadge('隐藏') : '<span class="badge bd-gray">' + esc(w.category || '未分类') + '</span>')
     ).join('');
-    const coreChips = coreList.map((c) => UI.charChip(d, c.id)).join('');
+    const trackedChips = trackedList.map((c) => UI.charChip(d, c.id)).join('');
 
     const html =
       '<section class="hero card">' +
@@ -128,7 +128,7 @@
 
       '<section class="stat-grid">' +
         stat(worlds.length + settings.length, '世界观与设定', '世界观 ' + worlds.length + ' 条 · 设定规则 ' + settings.length + ' 条', '#/world', 'world', 'gold') +
-        stat(d.characters.length, '角色档案', '核心 ' + coreChars + ' 位 · 角色池 ' + poolChars + ' 位', '#/characters', 'characters', 'blue') +
+        stat(d.characters.length, '人物档案', '看板追踪 ' + trackedChars + ' 位 · 未追踪 ' + untrackedChars + ' 位', '#/characters', 'characters', 'blue') +
         stat(d.threads.length, '故事线', '主线 / 支线 / 暗线', '#/threads', 'threads', 'purple') +
         stat(total, '事件节点', d.phases.length + ' 个阶段 · 已确认 ' + confirmed + ' 起', '#/events', 'events', 'orange') +
         stat(d.chapters.length, '章节规划', draftChapters + ' 章已有稿', '#/chapters', 'book', 'green') +
@@ -149,8 +149,8 @@
             '<div class="gl-list">' + (settingRows || UI.empty('还没有设定规则', 'rules')) + '</div>' +
           '</div>' +
           '<div class="glimpse-col">' +
-            '<div class="glimpse-head"><h4>' + ic('characters', 16) + ' 核心角色</h4><a class="mini-link" href="#/characters">全部 ' + d.characters.length + ' 位 →</a></div>' +
-            '<div class="gl-chips">' + (coreChips || UI.empty('还没有角色', 'characters')) + '</div>' +
+            '<div class="glimpse-head"><h4>' + ic('characters', 16) + ' 看板追踪人物</h4><a class="mini-link" href="#/people">全部 ' + trackedChars + ' 位 →</a></div>' +
+            '<div class="gl-chips">' + (trackedChips || UI.empty('还没有追踪人物', 'characters')) + '</div>' +
           '</div>' +
         '</div>' +
       '</section>' +

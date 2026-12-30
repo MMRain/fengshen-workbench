@@ -105,12 +105,12 @@
   }
 
   function charOptions(data, selectedId, includeEmpty) {
-    const core = data.characters.filter(WB.isCoreCharacter);
-    const pool = data.characters.filter((c) => !WB.isCoreCharacter(c));
-    const opt = (c) => '<option value="' + esc(c.id) + '"' + (c.id === selectedId ? ' selected' : '') + '>' + esc(c.name) + (c.role ? ' · ' + esc(U.truncate(c.role, 14)) : '') + '</option>';
-    let html = includeEmpty ? '<option value="">— 选择角色 —</option>' : '';
-    if (core.length) html += '<optgroup label="核心人物">' + core.map(opt).join('') + '</optgroup>';
-    if (pool.length) html += '<optgroup label="角色池">' + pool.map(opt).join('') + '</optgroup>';
+    const tracked = data.characters.filter(WB.isCharacterTracked);
+    const rest = data.characters.filter((character) => !WB.isCharacterTracked(character));
+    const opt = (character) => '<option value="' + esc(character.id) + '"' + (character.id === selectedId ? ' selected' : '') + '>' + esc(character.name) + (character.role ? ' · ' + esc(U.truncate(character.role, 14)) : '') + '</option>';
+    let html = includeEmpty ? '<option value="">— 选择人物 —</option>' : '';
+    if (tracked.length) html += '<optgroup label="看板追踪中">' + tracked.map(opt).join('') + '</optgroup>';
+    if (rest.length) html += '<optgroup label="未追踪人物">' + rest.map(opt).join('') + '</optgroup>';
     return html;
   }
 

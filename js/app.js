@@ -424,8 +424,8 @@
       text: [s.title, s.summary, s.status].join(' ')
     }));
     (data.characters || []).forEach((c) => idx.push({
-      type: WB.isCoreCharacter(c) ? '核心角色' : '角色池', key: 'char', hash: '#/characters/' + encodeURIComponent(c.id),
-      title: c.name, sub: [c.role, c.faction, c.tier].filter(Boolean).join(' · '),
+      type: '人物', key: 'char', hash: '#/characters/' + encodeURIComponent(c.id),
+      title: c.name, sub: [c.category || '未分类', WB.isCharacterTracked(c) ? '看板追踪中' : '未追踪', c.role, c.faction].filter(Boolean).join(' · '),
       text: [c.name, c.role, c.identity, c.faction, c.tier, c.status, c.summary, c.goal, c.abilities, c.authorTruth, c.readerKnown, c.poolDetail].join(' ')
     }));
     (data.threads || []).forEach((t) => idx.push({
