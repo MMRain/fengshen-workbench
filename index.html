@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0e0f12">
+  <meta name="description" content="作者自用的叙事关系工作台：以故事线、情节点、人物、世界对象和线索关系整理作品；支持结构角色、情节功能、变化记录与故事时间轴">
+  <title>叙事关系工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141519'/%3E%3Crect x='7' y='7' width='50' height='50' rx='9' fill='none' stroke='%23d8a657' stroke-width='2.5'/%3E%3Ctext x='32' y='45' font-size='34' text-anchor='middle' fill='%23d8a657' font-family='Songti SC,STSong,serif' font-weight='700'%3E叙%3C/text%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('fs_wb_theme');
+        if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="css/styles.css?v=20261230-person-core-fix-v1">
+</head>
+<body>
+  <a class="skip-link" href="#view">跳到主要内容</a>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="侧边导航">
+      <div class="sidebar-head">
+        <a class="brand" href="#/overview" aria-label="叙事关系工作台">
+          <span class="brand-seal" aria-hidden="true">叙</span>
+          <span class="brand-text"><strong>叙事关系</strong><small>创作工作台</small></span>
+        </a>
+        <button class="icon-btn sidebar-close" id="nav-close" type="button" aria-label="关闭菜单"></button>
+      </div>
+      <nav class="nav" id="nav" aria-label="主导航"></nav>
+      <div class="sidebar-foot">
+        <a class="sidebar-sync tone-muted" id="side-sync" href="#/data"><i class="dot"></i><span>仅本地</span></a>
+        <p class="sidebar-note">本地优先工作台。剧情数据保存在本机浏览器或私有数据仓库；公开页面不包含剧情数据，请勿公开提交 <code>data/</code>。</p>
+      </div>
+    </aside>
+
+    <div class="nav-backdrop" id="nav-backdrop" aria-hidden="true"></div>
+
+    <div class="main">
+      <header class="topbar" id="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="打开菜单" aria-controls="sidebar" aria-expanded="false"></button>
+          <div class="topbar-title">
+            <h1 id="top-title">叙事关系工作台</h1>
+            <p id="top-sub">创作工作台</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="search-trigger" id="search-btn" type="button" aria-label="全局搜索">
+            <span class="st-icon" aria-hidden="true"></span>
+            <span class="st-label">搜索故事、人物、设定、线索…</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button class="icon-btn theme-btn" id="theme-btn" type="button" aria-label="切换主题"></button>
+          <a class="sync-pill tone-muted" id="sync-pill" href="#/data" title="数据同步状态" aria-label="数据与同步"><i class="dot"></i><span>仅本地</span></a>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <div class="view" id="view" tabindex="-1"></div>
+      </main>
+    </div>
+    <nav class="mobile-bottom-nav" id="mobile-nav" aria-label="主要工作区"></nav>
+  </div>
+
+  <div class="toast-root" id="toast-root" aria-live="polite"></div>
+
+  <noscript>
+    <div class="noscript-note">本工作台需要启用 JavaScript 才能运行。</div>
+  </noscript>
+
+  <script src="js/utils.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/github.js"></script>
+  <script src="js/store.js?v=20261230-narrative-taxonomy-v1"></script>
+  <script src="js/ui.js?v=20261230-character-picker-v1"></script>
+  <script src="js/event-editor.js?v=20261230-tianfu-era-v1"></script>
+  <script src="js/entity-editors.js?v=20261230-person-core-fix-v1"></script>
+  <script src="js/views-core.js?v=20261230-character-picker-v1"></script>
+  <script src="js/views-graph.js"></script>
+  <script src="js/views-track.js?v=20261230-character-picker-v1"></script>
+  <script src="js/views-lore.js?v=20261230-person-core-fix-v1"></script>
+  <script src="js/views-meta.js"></script>
+  <script src="js/views-data.js"></script>
+  <script src="js/views-workbench.js?v=20261230-person-core-fix-v1"></script>
+  <script src="js/app.js?v=20261230-character-picker-v1"></script>
+</body>
+</html>
