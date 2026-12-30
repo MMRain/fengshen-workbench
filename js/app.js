@@ -424,7 +424,7 @@
       text: [s.title, s.summary, s.status].join(' ')
     }));
     (data.characters || []).forEach((c) => idx.push({
-      type: c.core ? '核心角色' : '角色池', key: 'char', hash: '#/characters/' + encodeURIComponent(c.id),
+      type: WB.isCoreCharacter(c) ? '核心角色' : '角色池', key: 'char', hash: '#/characters/' + encodeURIComponent(c.id),
       title: c.name, sub: [c.role, c.faction, c.tier].filter(Boolean).join(' · '),
       text: [c.name, c.role, c.identity, c.faction, c.tier, c.status, c.summary, c.goal, c.abilities, c.authorTruth, c.readerKnown, c.poolDetail].join(' ')
     }));

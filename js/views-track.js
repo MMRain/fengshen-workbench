@@ -6,8 +6,8 @@
   const B = WB.ViewBits;
 
   function charFilterOptions(data, selected, placeholder, coreOnly) {
-    const core = data.characters.filter((c) => c.core);
-    const rest = coreOnly ? [] : data.characters.filter((c) => !c.core);
+    const core = data.characters.filter(WB.isCoreCharacter);
+    const rest = coreOnly ? [] : data.characters.filter((c) => !WB.isCoreCharacter(c));
     const opt = (c) => '<option value="' + esc(c.id) + '"' + (c.id === selected ? ' selected' : '') + '>' + esc(c.name) + '</option>';
     let html = '<option value="">' + esc(placeholder) + '</option>';
     if (core.length) html += '<optgroup label="核心人物">' + core.map(opt).join('') + '</optgroup>';
@@ -90,7 +90,7 @@
       ).join('') : '<div class="card">' + UI.empty('没有符合条件的目的记录。', 'target') + '</div>';
     }
 
-    const actorOpts = '<option value="">全部行动者</option>' + d.characters.filter((c) => c.core).map((c) => '<option value="' + esc(c.id) + '"' + (ui.actor === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="__other"' + (ui.actor === '__other' ? ' selected' : '') + '>其他 / 集体行动者（朝廷等）</option>';
+    const actorOpts = '<option value="">全部行动者</option>' + d.characters.filter(WB.isCoreCharacter).map((c) => '<option value="' + esc(c.id) + '"' + (ui.actor === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="__other"' + (ui.actor === '__other' ? ' selected' : '') + '>其他 / 集体行动者（朝廷等）</option>';
     const statusOpts = '<option value="">全部状态</option>' + Object.keys(UI.ITEM_STATUS).map((k) => '<option value="' + k + '"' + (ui.status === k ? ' selected' : '') + '>' + UI.ITEM_STATUS[k].label + '</option>').join('');
 
     const html =
@@ -150,7 +150,7 @@
       }
       map[key].rows.push(r);
     }
-    const coreOrder = (g) => g.char && g.char.core ? 0 : 1;
+    const coreOrder = (g) => g.char && WB.isCoreCharacter(g.char) ? 0 : 1;
     const firstOrder = (g) => g.rows[0] ? (g.rows[0].ev.order || 0) : 999;
     groups.sort((a, b) => coreOrder(a) - coreOrder(b) || firstOrder(a) - firstOrder(b));
 

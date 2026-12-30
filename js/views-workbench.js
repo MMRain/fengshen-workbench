@@ -1362,11 +1362,11 @@
     const statusOptions = '<option value="">全部人物状态</option>' + Array.from(new Set((d.characters || []).map((character) => String(character.status || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'zh-CN')).map((value) => '<option value="' + esc(value) + '"' + (status === value ? ' selected' : '') + '>' + esc(value) + '</option>').join('');
     const castCounts = {
       all: (d.characters || []).length,
-      core: (d.characters || []).filter((c) => c.core).length,
-      pool: (d.characters || []).filter((c) => !c.core).length
+      core: (d.characters || []).filter(WB.isCoreCharacter).length,
+      pool: (d.characters || []).filter((c) => !WB.isCoreCharacter(c)).length
     };
     const chars = (d.characters || []).filter((c) =>
-      (castFilter === 'all' || (castFilter === 'core' ? c.core : !c.core)) &&
+      (castFilter === 'all' || (castFilter === 'core' ? WB.isCoreCharacter(c) : !WB.isCoreCharacter(c))) &&
       (!category || c.category === category) && (!subcategory || c.subcategory === subcategory) &&
       (!status || c.status === status) &&
       (!ui.q || U.includesText([c.name, c.role, c.identity, c.faction, c.status, c.category, c.subcategory, WB.NarrativeClassification.tags(c).join(' ')].join(' '), ui.q))
@@ -1375,10 +1375,10 @@
       '<button class="wb-view-switch-btn' + (castFilter === x[0] ? ' is-active' : '') + '" type="button" data-people-cast-filter="' + x[0] + '" aria-pressed="' + (castFilter === x[0] ? 'true' : 'false') + '">' + x[1] + ' <span>' + castCounts[x[0]] + '</span></button>'
     ).join('');
     const castHint = castFilter === 'core'
-      ? '当前只显示已手动标记为核心人物的角色；可在人物档案的“核心人物名单”开关中调整。'
+      ? '当前显示一级分类为“核心角色”的人物；未分类角色沿用手动名单标记。'
       : castFilter === 'pool'
-        ? '角色池显示未勾选“核心人物名单”开关的角色。'
-        : '核心人物 / 角色池是人物档案中的独立手动标记，不会由分类或关系自动推断。';
+        ? '已设置其他一级分类的人物列入角色池；未分类角色沿用手动名单标记。'
+        : '一级分类决定已分类人物的名单归属；未分类的旧记录保留原有手动标记。';
     const selectedChar = findEntity(d, 'character', selected);
     const relations = explicitCharacterRelations(d, selected);
     const states = (d.characterStates || []).filter((s) => !selected || s.characterId === selected || characterStateRelationTarget(s) === selected)
@@ -1418,7 +1418,7 @@
           const eventCount = (d.events || []).filter((e) => (e.participants || []).some((p) => p.characterId === c.id) || (e.purposes || []).some((p) => p.actorId === c.id) || (e.observers || []).some((o) => o.characterId === c.id)).length;
           return '<a class="wb-person-card" href="#/characters/' + encodeURIComponent(c.id) + '">' +
             '<span class="wb-person-avatar" style="--person-color:' + esc(c.color || '#9b8a69') + '">' + esc(U.initial(c.name)) + '</span>' +
-            '<span class="wb-person-main"><strong>' + esc(c.name) + '</strong><small>' + esc(c.role || c.identity || '人物') + '</small><span class="wb-person-membership' + (c.core ? ' is-core' : ' is-pool') + '">' + (c.core ? '核心人物' : '角色池') + '</span></span>' +
+            '<span class="wb-person-main"><strong>' + esc(c.name) + '</strong><small>' + esc(c.role || c.identity || '人物') + '</small><span class="wb-person-membership' + (WB.isCoreCharacter(c) ? ' is-core' : ' is-pool') + '">' + (WB.isCoreCharacter(c) ? '核心人物' : '角色池') + '</span></span>' +
             ((c.category || c.subcategory || WB.NarrativeClassification.tags(c).length) ? '<span class="wb-person-classification">' + [c.category, c.subcategory].filter(Boolean).map((text) => '<i>' + esc(text) + '</i>').join('') + WB.NarrativeClassification.tags(c).slice(0, 3).map((tag) => '<i class="is-tag">#' + esc(tag) + '</i>').join('') + '</span>' : '') +
             '<span class="wb-person-stats">' + relCount + ' 条关系 · ' + eventCount + ' 个节点</span>' +
           '</a>';
@@ -1432,7 +1432,7 @@
       '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物之间的明确关系</h3><p>信任、对立、结盟、师承等关系可以附带章节范围和确认状态。</p></div><span class="wb-count">' + relations.length + ' 条</span></div>' + relationHtml + '</section>' +
       '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物状态轨迹' + (selectedChar ? ' · ' + esc(selectedChar.name) : '') + '</h3><p>关注人物在什么时候发生了什么变化，而不是只看最终档案。</p></div><button class="btn btn-secondary btn-sm" id="people-state-new" type="button">记录变化</button></div>' + stateHtml + '</section>' +
       '<details class="wb-section wb-disclosure"><summary>共同参与的情节点 <span>这是共同出场证据，不等同于人物关系</span></summary>' + commonHtml + '</details>' +
-      '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物名单</h3><p>点选人物进入个人工作区；核心人物标记可在档案中手动调整，分类筛选与搜索不会改变资料。</p></div><div class="wb-inline-actions"><span class="wb-count">' + chars.length + ' / ' + (d.characters || []).length + ' 位</span><button class="btn btn-secondary btn-sm" id="people-new" type="button">新增人物</button></div></div>' + peopleList +
+      '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物名单</h3><p>一级分类为“核心角色”时列入核心人物；选择其他分类则列入角色池，未分类记录保留原手动标记。</p></div><div class="wb-inline-actions"><span class="wb-count">' + chars.length + ' / ' + (d.characters || []).length + ' 位</span><button class="btn btn-secondary btn-sm" id="people-new" type="button">新增人物</button></div></div>' + peopleList +
       '</section>';
 
     return {

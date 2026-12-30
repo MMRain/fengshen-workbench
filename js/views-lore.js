@@ -26,8 +26,8 @@
     const statusOptions = '<option value="">全部状态</option>' + Array.from(new Set((d.characters || []).map((character) => String(character.status || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'zh-CN')).map((value) => '<option value="' + esc(value) + '"' + (status === value ? ' selected' : '') + '>' + esc(value) + '</option>').join('');
     const recordTags = (c) => WB.NarrativeClassification.tags(c);
     const match = (c) => {
-      if (filter === 'core' && !c.core) return false;
-      if (filter === 'pool' && c.core) return false;
+      if (filter === 'core' && !WB.isCoreCharacter(c)) return false;
+      if (filter === 'pool' && WB.isCoreCharacter(c)) return false;
       if (tier && !(c.tier || '').includes(tier)) return false;
       if (status && c.status !== status) return false;
       if (category && c.category !== category) return false;
@@ -38,8 +38,8 @@
       }
       return true;
     };
-    const core = d.characters.filter((c) => c.core && match(c));
-    const pool = d.characters.filter((c) => !c.core && match(c));
+    const core = d.characters.filter((c) => WB.isCoreCharacter(c) && match(c));
+    const pool = d.characters.filter((c) => !WB.isCoreCharacter(c) && match(c));
 
     const eventCount = (c) => {
       let n = 0;
@@ -89,7 +89,7 @@
       content;
 
     return {
-      title: '人物列表', subtitle: '核心人物标记可在人物档案的“核心人物名单”开关中设置；核心筛选与叙事分类相互独立。',
+      title: '人物列表', subtitle: '人物一级分类决定核心人物 / 角色池归属；未分类旧记录保留原有手动标记。',
       html: html,
       mount: function (rootEl) {
         const qEl = rootEl.querySelector('#f-chars-q');

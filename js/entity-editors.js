@@ -5,6 +5,13 @@
   const UI = WB.UI;
   const esc = U.esc;
 
+  function isCoreCharacter(character) {
+    if (!character) return false;
+    const category = String(character.category || '').trim();
+    return category ? category === '核心角色' : Boolean(character.core);
+  }
+  WB.isCoreCharacter = isCoreCharacter;
+
   function fld(label, control, hint, cls) {
     return '<label class="fld ' + (cls || '') + '"><span class="fld-label">' + esc(label) + '</span>' + control + (hint ? '<span class="fld-hint">' + esc(hint) + '</span>' : '') + '</label>';
   }
@@ -15,9 +22,9 @@
     return list.map((o) => '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(selected == null ? '' : selected) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
   }
   function charSelectOptions(data, selected, emptyLabel) {
-    const core = data.characters.filter((c) => c.core);
-    const pool = data.characters.filter((c) => !c.core);
-    const opt = (c) => '<option value="' + esc(c.id) + '"' + (c.id === selected ? ' selected' : '') + '>' + esc(c.name) + (c.inPool && !c.core ? '（角色池）' : '') + '</option>';
+    const core = data.characters.filter(isCoreCharacter);
+    const pool = data.characters.filter((c) => !isCoreCharacter(c));
+    const opt = (c) => '<option value="' + esc(c.id) + '"' + (c.id === selected ? ' selected' : '') + '>' + esc(c.name) + (c.inPool && !isCoreCharacter(c) ? '（角色池）' : '') + '</option>';
     let html = emptyLabel ? '<option value="">' + esc(emptyLabel) + '</option>' : '';
     if (core.length) html += '<optgroup label="核心人物">' + core.map(opt).join('') + '</optgroup>';
     if (pool.length) html += '<optgroup label="角色池">' + pool.map(opt).join('') + '</optgroup>';
@@ -83,8 +90,9 @@
     const people = data.characters || [];
     const rows = people.map((character) => {
       const label = character.name || character.id || '未命名角色';
-      const detail = [character.core ? '核心人物' : '角色池', character.role || character.identity || ''].filter(Boolean).join(' · ');
-      const search = [label, character.id, character.role, character.identity, character.faction, character.core ? '核心人物' : '角色池'].join(' ').toLowerCase();
+      const core = isCoreCharacter(character);
+      const detail = [core ? '核心人物' : '角色池', character.role || character.identity || ''].filter(Boolean).join(' · ');
+      const search = [label, character.id, character.role, character.identity, character.faction, core ? '核心人物' : '角色池'].join(' ').toLowerCase();
       return '<label class="ed-character-choice" data-character-search="' + esc(search) + '"><input type="checkbox" class="' + esc(cls) + '" value="' + esc(character.id) + '"' + (selected.has(String(character.id)) ? ' checked' : '') + '><span><strong>' + esc(label) + '</strong><small>' + esc(detail) + '</small></span></label>';
     }).join('');
     return '<div class="ed-character-picker" data-character-picker><label class="ed-event-search"><span aria-hidden="true">' + UI.ic('search', 14) + '</span><input type="search" placeholder="搜索角色姓名、身份或编号" autocomplete="off"></label>' +
@@ -184,7 +192,10 @@
     const tagHint = scope === 'character'
       ? '把主角 / 对手、阵营、种族等放在标签中；分类只表示叙事分量。'
       : '标签可表示线索呈现形式、读者视角或其他检索词；不替代分类、状态和关系。';
-    return fld('一级分类', '<select id="' + esc(prefix) + '-category">' + categorySelectOptions(taxonomy, category) + '</select>', '按内容主题归档；旧分类会保留并标为“现有”。') +
+    const categoryHint = scope === 'character'
+      ? '按叙事分量归档；“核心角色”列入核心人物，其余已分类角色列入角色池。未分类记录沿用手动名单标记。'
+      : '按内容主题归档；旧分类会保留并标为“现有”。';
+    return fld('一级分类', '<select id="' + esc(prefix) + '-category">' + categorySelectOptions(taxonomy, category) + '</select>', categoryHint) +
       fld('二级分类', '<select id="' + esc(prefix) + '-subcategory"' + (category ? '' : ' disabled') + '>' + subcategorySelectOptions(taxonomy, category, subcategory) + '</select>') +
       fld('检索标签', '<input id="' + esc(prefix) + '-tags" type="text" value="' + esc(tags) + '" placeholder="多个标签用逗号分开">', tagHint, 'span-2');
   }
@@ -196,7 +207,21 @@
     category.addEventListener('change', () => {
       subcategory.innerHTML = subcategorySelectOptions(taxonomy, category.value, '');
       subcategory.disabled = !category.value;
+      if (scope === 'character') {
+        const core = rootEl.querySelector('.' + prefix + '-core');
+        if (core) {
+          core.disabled = Boolean(category.value);
+          if (category.value) core.checked = category.value === '核心角色';
+        }
+      }
     });
+    if (scope === 'character') {
+      const core = rootEl.querySelector('.' + prefix + '-core');
+      if (core && category.value) {
+        core.disabled = true;
+        core.checked = category.value === '核心角色';
+      }
+    }
   }
   function readNarrativeClassification(rootEl, prefix) {
     const rawTags = val(rootEl, '#' + prefix + '-tags');
@@ -404,8 +429,8 @@
           '<div class="ed-grid ed-grid-2">' +
             fld('姓名 / 称呼', '<input id="ce-name" type="text" value="' + esc(c.name) + '" placeholder="如：主人公">', '', 'span-2') +
             fld('故事中的定位', '<input id="ce-role" type="text" value="' + esc(c.role || '') + '" placeholder="如：主角 / 见证者">') +
-            '<div class="fld span-2"><span class="fld-label">核心人物名单</span><div class="chk-pills">' +
-              check('列为核心人物', 'ce-core', c.core, '勾选后出现在“核心人物”筛选；取消后归入“角色池”。') +
+            '<div class="fld span-2"><span class="fld-label">人物名单归属</span><div class="chk-pills">' +
+              check('未分类时手动列为核心人物', 'ce-core', isCoreCharacter(c), '已选一级分类时由分类决定：核心角色列入核心人物，其余分类列入角色池。') +
             '</div></div>' +
             narrativeClassificationFields('character', data, c, 'ce') +
             fld('人物简介', '<textarea id="ce-summary" rows="3" placeholder="用几句话说明这个人物">' + esc(c.summary || '') + '</textarea>', '', 'span-2') +
@@ -441,13 +466,14 @@
           next.name = name;
           next.role = val(rootEl, '#ce-role');
           Object.assign(next, readNarrativeClassification(rootEl, 'ce'));
+          const coreToggle = rootEl.querySelector('.ce-core');
           next.identity = val(rootEl, '#ce-identity');
           next.faction = val(rootEl, '#ce-faction');
           next.tier = val(rootEl, '#ce-tier');
           next.status = val(rootEl, '#ce-status');
           next.color = val(rootEl, '#ce-color') || '#8a8f9c';
           next.secret = rootEl.querySelector('.ce-secret').checked;
-          next.core = rootEl.querySelector('.ce-core').checked;
+          next.core = next.category ? isCoreCharacter(next) : Boolean(coreToggle && coreToggle.checked);
           next.summary = val(rootEl, '#ce-summary');
           next.goal = val(rootEl, '#ce-goal');
           next.abilities = val(rootEl, '#ce-abilities');

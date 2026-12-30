@@ -105,8 +105,8 @@
   }
 
   function charOptions(data, selectedId, includeEmpty) {
-    const core = data.characters.filter((c) => c.core);
-    const pool = data.characters.filter((c) => !c.core);
+    const core = data.characters.filter(WB.isCoreCharacter);
+    const pool = data.characters.filter((c) => !WB.isCoreCharacter(c));
     const opt = (c) => '<option value="' + esc(c.id) + '"' + (c.id === selectedId ? ' selected' : '') + '>' + esc(c.name) + (c.role ? ' · ' + esc(U.truncate(c.role, 14)) : '') + '</option>';
     let html = includeEmpty ? '<option value="">— 选择角色 —</option>' : '';
     if (core.length) html += '<optgroup label="核心人物">' + core.map(opt).join('') + '</optgroup>';

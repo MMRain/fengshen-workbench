@@ -45,7 +45,7 @@
     const S = WB.Store;
     const total = d.events.length;
     const draftCount = d.events.filter((e) => !e.status || e.status === 'draft').length;
-    const coreChars = d.characters.filter((c) => c.core).length;
+    const coreChars = d.characters.filter(WB.isCoreCharacter).length;
     const poolChars = d.characters.length - coreChars;
     const highQList = d.openQuestions.filter((q) => q.priority === '高' && q.status === 'open');
     const openQ = d.openQuestions.filter((q) => q.status === 'open' || !q.status).length;
@@ -53,7 +53,7 @@
     const mainEvents = main ? (main.eventIds || []).map((id) => eventOf(d, id)).filter(Boolean) : [];
     const worlds = d.world.filter((w) => w.kind !== 'setting');
     const settings = d.world.filter((w) => w.kind === 'setting');
-    const coreList = d.characters.filter((c) => c.core);
+    const coreList = d.characters.filter(WB.isCoreCharacter);
     const draftChapters = d.chapters.filter((c) => c.kind === 'draft').length;
     const secretChars = d.characters.filter((c) => c.secret).length + d.world.filter((w) => w.secret).length;
     const secretParticipants = d.events.reduce((n, e) => n + (e.participants || []).filter((p) => p.secret).length, 0);
