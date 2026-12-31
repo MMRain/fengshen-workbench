@@ -46,6 +46,16 @@
   function clone(obj) { return obj == null ? obj : JSON.parse(JSON.stringify(obj)); }
   function nowISO() { return new Date().toISOString(); }
 
+  function detachAbilityHistory(states, ability) {
+    return (states || []).map((state) => {
+      if (String(state.abilityId || '') !== String(ability.id)) return state;
+      return Object.assign({}, state, {
+        abilityId: '',
+        abilityName: state.abilityName || ability.name || ''
+      });
+    });
+  }
+
   function validateStory(data) {
     if (!data || typeof data !== 'object') throw new Error('数据格式错误：不是对象');
     if (!Array.isArray(data.events)) throw new Error('数据格式错误：缺少 events 事件列表');
@@ -418,14 +428,7 @@
           if (String(ability.parentId || '') === String(id)) ability.parentId = '';
         });
         this.removeRelationsFor('ability', id);
-        this.data.characterStates = (this.data.characterStates || []).map((state) => {
-          if (String(state.abilityId || '') !== String(id)) return state;
-          const retained = Object.assign({}, state, {
-            abilityId: '',
-            abilityName: state.abilityName || (removed && removed.name) || ''
-          });
-          return retained;
-        });
+        this.data.characterStates = detachAbilityHistory(this.data.characterStates, removed || { id: id });
       });
     }
 
@@ -436,13 +439,7 @@
         this.data.abilities = (this.data.abilities || []).filter((ability) => String(ability.characterId) !== String(id));
         removedAbilities.forEach((ability) => {
           this.removeRelationsFor('ability', ability.id);
-          this.data.characterStates = (this.data.characterStates || []).map((state) => {
-            if (String(state.abilityId || '') !== String(ability.id)) return state;
-            return Object.assign({}, state, {
-              abilityId: '',
-              abilityName: state.abilityName || ability.name || ''
-            });
-          });
+          this.data.characterStates = detachAbilityHistory(this.data.characterStates, ability);
         });
         for (const e of this.data.events) {
           e.purposes = (e.purposes || []).filter((p) => p.actorId !== id);

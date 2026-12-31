@@ -126,10 +126,64 @@
     return String(haystack == null ? '' : haystack).toLowerCase().indexOf(q) !== -1;
   }
 
+  const ABILITY_PROPERTY_LABELS = {
+    range: '范围', conditions: '条件', source: '力量来源', cost: '代价', limitations: '限制'
+  };
+  const DEFAULT_ABILITY_RELATION_TYPES = [
+    { value: 'counters', label: '克制' },
+    { value: 'resists', label: '抗性' },
+    { value: 'synergizes', label: '协同' }
+  ];
+
+  function systemRelationshipTypes(powerSystem) {
+    const config = powerSystem && typeof powerSystem === 'object' ? powerSystem : {};
+    const values = [].concat(config.relationshipTypes || [], config.relationTypes || []);
+    const types = [];
+    const seen = new Set();
+    values.forEach(function (item) {
+      const value = item && typeof item === 'object'
+        ? String(item.value || item.id || item.name || '').trim()
+        : String(item || '').trim();
+      if (!value || seen.has(value)) return;
+      seen.add(value);
+      const label = item && typeof item === 'object' ? String(item.label || item.name || value).trim() : value;
+      types.push(Object.assign({}, item && typeof item === 'object' ? item : {}, {
+        value: value,
+        label: label || value
+      }));
+    });
+    return types;
+  }
+
+  function abilityRelationshipTypes(data) {
+    const types = DEFAULT_ABILITY_RELATION_TYPES.map(function (item) { return Object.assign({}, item); });
+    const seen = new Set(types.map(function (item) { return item.value; }));
+    ((data && data.world) || []).forEach(function (item) {
+      systemRelationshipTypes(item && item.powerSystem).forEach(function (type) {
+        if (seen.has(type.value)) return;
+        seen.add(type.value);
+        types.push(type);
+      });
+    });
+    return types;
+  }
+
+  function abilityRelationshipLabel(data, value) {
+    const type = abilityRelationshipTypes(data).find(function (item) { return item.value === String(value || ''); });
+    return type ? type.label : '';
+  }
+
   WB.U = {
     escapeHtml: escapeHtml, esc: escapeHtml, clone: clone, uid: uid, clamp: clamp, debounce: debounce,
     nowISO: nowISO, fmtDateTime: fmtDateTime, utf8ToBase64: utf8ToBase64, base64ToUtf8: base64ToUtf8,
     downloadFile: downloadFile, initial: initial, hexToRgba: hexToRgba, truncate: truncate,
     highlight: highlight, splitLines: splitLines, includesText: includesText
+  };
+  WB.Ability = {
+    propertyLabels: ABILITY_PROPERTY_LABELS,
+    defaultRelationshipTypes: DEFAULT_ABILITY_RELATION_TYPES,
+    systemRelationshipTypes: systemRelationshipTypes,
+    relationshipTypes: abilityRelationshipTypes,
+    relationshipLabel: abilityRelationshipLabel
   };
 })(typeof window !== 'undefined' ? window : globalThis);

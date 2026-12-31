@@ -36,9 +36,9 @@
     { domain: 'people', value: 'observes', label: '观察 / 暗中观察', from: ['character'], to: ['event'] },
     { domain: 'people', value: 'drives', label: '推动 / 追求目标', from: ['character'], to: ['event'] },
     { domain: 'people', value: 'changes-state', label: '改变人物状态', from: ['event'], to: ['character'], stateChange: true },
-    { domain: 'ability', value: 'counters', label: '克制', from: ['ability'], to: ['ability'] },
-    { domain: 'ability', value: 'resists', label: '抗性', from: ['ability'], to: ['ability'] },
-    { domain: 'ability', value: 'synergizes', label: '协同', from: ['ability'], to: ['ability'] },
+    ...WB.Ability.defaultRelationshipTypes.map((type) => ({
+      domain: 'ability', value: type.value, label: type.label, from: ['ability'], to: ['ability']
+    })),
     { domain: 'world', value: 'constrains', label: '限制 / 约束', from: ['world'], to: ['event', 'character', 'world'] },
     { domain: 'world', value: 'enables-world', label: '允许 / 支持', from: ['world'], to: ['event', 'character', 'world'] },
     { domain: 'world', value: 'depends-on', label: '依赖', from: ['world'], to: ['world'] },
@@ -133,8 +133,8 @@
   function relationLabel(type) {
     const def = RELATION_TYPES.find((x) => x.value === type);
     if (def) return def.label;
-    const abilityTypes = { counters: '克制', resists: '抗性', synergizes: '协同' };
-    if (abilityTypes[type]) return abilityTypes[type];
+    const abilityLabel = WB.Ability.relationshipLabel(WB.Store && WB.Store.data, type);
+    if (abilityLabel) return abilityLabel;
     return (UI.LINK_TYPES[type] && UI.LINK_TYPES[type].label) || type || '关联';
   }
 
@@ -502,36 +502,16 @@
   }
 
   function configuredAbilityRelationTypes(data) {
-    const types = [
-      { value: 'counters', label: '克制' },
-      { value: 'resists', label: '抗性' },
-      { value: 'synergizes', label: '协同' }
-    ];
-    const seen = new Set(types.map((item) => item.value));
-    (data.world || []).forEach((item) => {
-      const powerSystem = item && item.powerSystem;
-      if (!powerSystem || typeof powerSystem !== 'object') return;
-      const configured = [].concat(powerSystem.relationshipTypes || [], powerSystem.relationTypes || []);
-      configured.forEach((value) => {
-        const type = value && typeof value === 'object'
-          ? String(value.value || value.id || value.name || '').trim()
-          : String(value || '').trim();
-        if (!type || seen.has(type)) return;
-        seen.add(type);
-        types.push({ value: type, label: value && typeof value === 'object' ? String(value.label || value.name || type) : type });
-      });
-    });
-    return types;
+    return WB.Ability.relationshipTypes(data);
   }
 
   function abilityPropertyOptions(data, ability) {
     if (!ability) return [];
     const options = [];
-    const propertyLabels = { range: '范围', conditions: '条件', source: '力量来源', cost: '代价', limitations: '限制' };
     Object.keys(ability.properties || {}).forEach((key) => {
       options.push({
         ref: { kind: 'property', key: key },
-        label: propertyLabels[key] || key
+        label: WB.Ability.propertyLabels[key] || key
       });
     });
     const systems = new Map((data.world || []).map((item) => [String(item.id), item]));

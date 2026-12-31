@@ -445,6 +445,15 @@
     '</div>';
   }
 
+  function powerSystemRelationshipTypeRow(type) {
+    const item = type || {};
+    return '<div class="wb-power-relation-row" data-power-relation-row>' +
+      '<input type="text" data-power-relation-value value="' + esc(item.value || '') + '" placeholder="类型标识，如：amplifies" aria-label="关系类型标识">' +
+      '<input type="text" data-power-relation-label value="' + esc(item.label || item.value || '') + '" placeholder="显示名称，如：增幅" aria-label="关系类型名称">' +
+      '<button class="icon-btn we-row-remove" type="button" data-power-relation-remove aria-label="移除关系类型">' + UI.ic('close', 14) + '</button>' +
+    '</div>';
+  }
+
   // ---------------- Character ----------------
   function openCharacterEditor(input) {
     const data = WB.Store.data;
@@ -715,6 +724,7 @@
     const legacyPoints = (w.points || []).filter((point) => !parsePoint(point));
     const powerSystem = w.powerSystem && typeof w.powerSystem === 'object' ? w.powerSystem : {};
     const powerFields = Array.isArray(powerSystem.fields) ? powerSystem.fields : [];
+    const powerRelationshipTypes = WB.Ability.systemRelationshipTypes(powerSystem);
     const pointRow = (item) => '<div class="we-point-row">' +
       '<select class="we-point-key" aria-label="设定项">' + fieldOptions(currentFields, item && item.key) + '</select>' +
       '<input class="we-point-value" type="text" value="' + esc(item && item.value || '') + '" placeholder="几个词或一句短说明" aria-label="设定内容">' +
@@ -739,6 +749,9 @@
           '<label class="check-inline"><input id="we-power-enabled" type="checkbox"' + (powerSystem.enabled === true ? ' checked' : '') + '><span>将此设定条目作为力量体系</span></label>' +
           '<div id="we-power-fields-wrap"' + (powerSystem.enabled === true ? '' : ' hidden') + '><div class="wb-power-fields-head"><span>可复用字段</span><button type="button" class="btn btn-ghost btn-sm" id="we-power-add-field">' + UI.ic('plus', 14) + ' 添加字段</button></div>' +
             '<div class="wb-power-field-list" id="we-power-field-list">' + powerFields.map(powerSystemFieldRow).join('') + '</div>' +
+            '<div class="wb-power-relations-head"><span>可复用关系类型</span><button type="button" class="btn btn-ghost btn-sm" id="we-power-add-relation">' + UI.ic('plus', 14) + ' 添加类型</button></div>' +
+            '<div class="wb-power-relation-list" id="we-power-relation-list">' + powerRelationshipTypes.map(powerSystemRelationshipTypeRow).join('') + '</div>' +
+            '<p class="fld-hint">这些类型会出现在能力关系编辑器中；未配置的临时类型仍可在编辑关系时直接输入。</p>' +
             '<p class="fld-hint">有序层级按选项顺序保存。字段和值均可留空；现有条目内容与要点不会被自动解析或替换。</p></div>' +
         '</section>' +
         '<details class="we-more"><summary>更多信息与关联 <span>可选</span></summary><div class="we-more-grid">' +
@@ -794,9 +807,25 @@
             else delete field.unit;
             return field;
           }).filter(Boolean);
+          const previousRelationshipTypes = new Map(powerRelationshipTypes.map((type) => [String(type.value), type]));
+          const seenRelationshipTypes = new Set();
+          const configuredRelationshipTypes = Array.prototype.slice.call(rootEl.querySelectorAll('[data-power-relation-row]')).map((row) => {
+            const value = row.querySelector('[data-power-relation-value]').value.trim();
+            const label = row.querySelector('[data-power-relation-label]').value.trim();
+            if (!value || seenRelationshipTypes.has(value)) return null;
+            seenRelationshipTypes.add(value);
+            return Object.assign({}, previousRelationshipTypes.get(value) || {}, { value: value, label: label || value });
+          }).filter(Boolean);
           const enablePowerSystem = rootEl.querySelector('#we-power-enabled').checked;
           if (enablePowerSystem || Object.keys(powerSystem).length || configuredFields.length) {
-            next.powerSystem = Object.assign({}, powerSystem, { enabled: enablePowerSystem, fields: configuredFields });
+            next.powerSystem = Object.assign({}, powerSystem, {
+              enabled: enablePowerSystem,
+              fields: configuredFields,
+              relationshipTypes: configuredRelationshipTypes
+            });
+            if (Object.prototype.hasOwnProperty.call(powerSystem, 'relationTypes')) {
+              next.powerSystem.relationTypes = configuredRelationshipTypes;
+            }
           } else {
             delete next.powerSystem;
           }
@@ -810,6 +839,8 @@
           if (remove) { remove.closest('.we-point-row').remove(); return; }
           const removePowerField = e.target.closest('[data-power-field-remove]');
           if (removePowerField) { removePowerField.closest('[data-power-field-row]').remove(); return; }
+          const removePowerRelation = e.target.closest('[data-power-relation-remove]');
+          if (removePowerRelation) { removePowerRelation.closest('[data-power-relation-row]').remove(); return; }
           if (e.target.closest('#we-add-point')) {
             const fields = worldFieldsFor(val(rootEl, '#we-category'), data);
             rootEl.querySelector('#we-point-list').insertAdjacentHTML('beforeend', pointRow({ key: '', value: '' }));
@@ -823,6 +854,9 @@
           }
           if (e.target.closest('#we-power-add-field')) {
             rootEl.querySelector('#we-power-field-list').insertAdjacentHTML('beforeend', powerSystemFieldRow({ id: U.uid('powerfield'), type: 'text' }));
+          }
+          if (e.target.closest('#we-power-add-relation')) {
+            rootEl.querySelector('#we-power-relation-list').insertAdjacentHTML('beforeend', powerSystemRelationshipTypeRow(null));
           }
         });
         rootEl.querySelector('#we-power-enabled')?.addEventListener('change', (event) => {

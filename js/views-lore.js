@@ -4,6 +4,7 @@
   const UI = WB.UI, U = WB.U, esc = U.esc, ic = UI.ic;
   const Views = WB.Views = WB.Views || {};
   const B = WB.ViewBits;
+  const ACTIVITY_KIND = { STORY_TIME_FALLBACK: 'story-time-fallback', NUMBERED_CHAPTER: 'numbered-chapter' };
 
   function sortedEvents(data) { return data.events.slice().sort((a, b) => (a.order || 0) - (b.order || 0)); }
 
@@ -54,9 +55,11 @@
   }
 
   function compareActivity(left, right) {
-    if (left.kind !== right.kind) return right.kind - left.kind;
-    if (left.kind === 1 && left.chapterNo !== right.chapterNo) return right.chapterNo - left.chapterNo;
-    if (left.kind === 0) {
+    const leftIsChapter = left.anchorKind === ACTIVITY_KIND.NUMBERED_CHAPTER;
+    const rightIsChapter = right.anchorKind === ACTIVITY_KIND.NUMBERED_CHAPTER;
+    if (leftIsChapter !== rightIsChapter) return leftIsChapter ? -1 : 1;
+    if (leftIsChapter && left.chapterNo !== right.chapterNo) return right.chapterNo - left.chapterNo;
+    if (!leftIsChapter) {
       const timeOrder = compareStoryTimeDescending(left, right);
       if (timeOrder) return timeOrder;
       const leftHasTime = UI.eventTimeSort(left.event).day != null;
@@ -67,7 +70,7 @@
       }
     }
     if (left.signal.rank !== right.signal.rank) return right.signal.rank - left.signal.rank;
-    if (left.kind === 1) {
+    if (leftIsChapter) {
       const timeOrder = compareStoryTimeDescending(left, right);
       if (timeOrder) return timeOrder;
     }
@@ -78,13 +81,20 @@
   function recentCharacterActivities(data) {
     const events = sortedEvents(data);
     const characterIds = new Set((data.characters || []).map((character) => String(character.id)));
-    const chapterNos = Array.from(new Set(events.map(chapterAnchor).filter((value) => value != null))).sort((a, b) => b - a).slice(0, 3);
+    const chapterCollectionNos = Array.from(new Set((data.chapters || []).map((chapter) => {
+      const value = Number(chapter && chapter.no);
+      return Number.isInteger(value) && value > 0 ? value : null;
+    }).filter((value) => value != null)));
+    const availableChapterNos = chapterCollectionNos.length
+      ? chapterCollectionNos
+      : Array.from(new Set(events.map(chapterAnchor).filter((value) => value != null)));
+    const chapterNos = availableChapterNos.sort((a, b) => b - a).slice(0, 3);
     const recentChapters = new Set(chapterNos);
     const activities = new Map();
     events.forEach((event, eventIndex) => {
       const chapterNo = chapterAnchor(event);
       if (chapterNo != null && !recentChapters.has(chapterNo)) return;
-      const kind = chapterNo == null ? 0 : 1;
+      const anchorKind = chapterNo == null ? ACTIVITY_KIND.STORY_TIME_FALLBACK : ACTIVITY_KIND.NUMBERED_CHAPTER;
       const linkedIds = new Set();
       (event.participants || []).forEach((person) => { if (person && person.characterId) linkedIds.add(String(person.characterId)); });
       (event.purposes || []).forEach((purpose) => { if (purpose && purpose.actorId) linkedIds.add(String(purpose.actorId)); });
@@ -94,7 +104,7 @@
         if (!characterIds.has(id)) return;
         const signal = eventSignalsFor(event, id).sort((a, b) => b.rank - a.rank)[0];
         if (!signal) return;
-        const candidate = { kind: kind, chapterNo: chapterNo, event: event, eventIndex: eventIndex, signal: signal };
+        const candidate = { anchorKind: anchorKind, chapterNo: chapterNo, event: event, eventIndex: eventIndex, signal: signal };
         const current = activities.get(id);
         if (!current || compareActivity(candidate, current) < 0) activities.set(id, candidate);
       });
@@ -162,7 +172,7 @@
       const activity = recent.activities.get(String(character.id));
       if (!activity) return recent.hasNumberedChapters ? '近三章暂无记录' : '暂无参与记录';
       const signal = activity.signal.label;
-      if (activity.kind === 1) return '第' + activity.chapterNo + '章 · ' + signal;
+      if (activity.anchorKind === ACTIVITY_KIND.NUMBERED_CHAPTER) return '第' + activity.chapterNo + '章 · ' + signal;
       const fallback = UI.eventTimeSort(activity.event).day != null ? '按故事时间' : '按情节点顺序';
       return fallback + ' · ' + signal;
     };
@@ -409,11 +419,10 @@
 
     const abilityValueRows = (ability) => {
       const rows = [];
-      const propertyLabels = { range: '范围', conditions: '条件', source: '力量来源', cost: '代价', limitations: '限制' };
       Object.keys(ability.properties || {}).forEach((key) => {
         const value = ability.properties[key];
         if (value == null || value === '') return;
-        const label = propertyLabels[key] || key;
+        const label = WB.Ability.propertyLabels[key] || key;
         const text = typeof value === 'string' ? value : JSON.stringify(value);
         rows.push('<div class="wb-ability-value"><span>' + esc(label) + '</span><strong>' + esc(text) + '</strong></div>');
       });
@@ -444,8 +453,7 @@
     const abilityPropertyLabel = (target, property) => {
       if (!target || !property || typeof property !== 'object') return '';
       if (property.kind === 'property') {
-        const labels = { range: '范围', conditions: '条件', source: '力量来源', cost: '代价', limitations: '限制' };
-        return labels[property.key] || property.key || '能力属性';
+        return WB.Ability.propertyLabels[property.key] || property.key || '能力属性';
       }
       if (property.kind === 'system') {
         const system = powerSystemById.get(String(property.systemId));
@@ -468,16 +476,7 @@
       }
       return '';
     };
-    const abilityRelationLabels = new Map();
-    (d.world || []).forEach((item) => {
-      const powerSystem = item && item.powerSystem;
-      if (!powerSystem) return;
-      [].concat(powerSystem.relationshipTypes || [], powerSystem.relationTypes || []).forEach((value) => {
-        const key = value && typeof value === 'object' ? String(value.value || value.id || value.name || '') : String(value || '');
-        if (key) abilityRelationLabels.set(key, value && typeof value === 'object' ? String(value.label || value.name || key) : key);
-      });
-    });
-    const abilityRelationLabel = (type) => ({ counters: '克制', resists: '抗性', synergizes: '协同' })[type] || abilityRelationLabels.get(String(type)) || type || '能力关系';
+    const abilityRelationLabel = (type) => WB.Ability.relationshipLabel(d, type) || type || '能力关系';
     const abilityChildren = new Map();
     characterAbilities.forEach((ability) => {
       const parentId = String(ability.parentId || '');
