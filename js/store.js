@@ -56,9 +56,33 @@
 
   function normalizeCollections(data) {
     if (!data || typeof data !== 'object') return data;
-    ['phases', 'events', 'characters', 'threads', 'world', 'revelations', 'foreshadows',
+    ['phases', 'events', 'characters', 'abilities', 'threads', 'world', 'revelations', 'foreshadows',
       'foreshadowNotes', 'openQuestions', 'chapters', 'relationships', 'characterStates', 'hooks', 'volumes', 'stories']
       .forEach((key) => { if (!Array.isArray(data[key])) data[key] = []; });
+    data.world.forEach((item) => {
+      if (!item || typeof item !== 'object') return;
+      if (!item.powerSystem || typeof item.powerSystem !== 'object' || Array.isArray(item.powerSystem)) item.powerSystem = {};
+      if (typeof item.powerSystem.enabled !== 'boolean') item.powerSystem.enabled = false;
+      if (!Array.isArray(item.powerSystem.fields)) item.powerSystem.fields = [];
+      const fieldIds = new Set();
+      item.powerSystem.fields.forEach((field, index) => {
+        if (!field || typeof field !== 'object') return;
+        let id = String(field.id || '').trim() || 'powerfield-' + (index + 1);
+        const baseId = id;
+        let suffix = 2;
+        while (fieldIds.has(id)) { id = baseId + '-' + suffix; suffix += 1; }
+        field.id = id;
+        fieldIds.add(id);
+        if ((field.type === 'select' || field.type === 'levels') && !Array.isArray(field.options)) field.options = [];
+      });
+    });
+    data.abilities.forEach((ability) => {
+      if (!ability || typeof ability !== 'object') return;
+      if (!Array.isArray(ability.powerSystemIds)) ability.powerSystemIds = [];
+      if (!ability.systemValues || typeof ability.systemValues !== 'object' || Array.isArray(ability.systemValues)) ability.systemValues = {};
+      if (!ability.properties || typeof ability.properties !== 'object' || Array.isArray(ability.properties)) ability.properties = {};
+      if (!Array.isArray(ability.customFields)) ability.customFields = [];
+    });
     data.events.forEach((ev) => {
       if (!ev || typeof ev !== 'object') return;
       if (!ev.storyTime || typeof ev.storyTime !== 'object') ev.storyTime = {};
@@ -382,9 +406,23 @@
       });
     }
 
+    upsertAbility(ability) {
+      this._upsert('abilities', ability, 'id');
+    }
+
+    deleteAbility(id) {
+      this.touch(() => {
+        this.data.abilities = (this.data.abilities || []).filter((ability) => ability.id !== id);
+        (this.data.abilities || []).forEach((ability) => {
+          if (ability.parentId === id) ability.parentId = '';
+        });
+      });
+    }
+
     deleteCharacter(id) {
       this.touch(() => {
         this.data.characters = this.data.characters.filter((c) => c.id !== id);
+        this.data.abilities = (this.data.abilities || []).filter((ability) => ability.characterId !== id);
         for (const e of this.data.events) {
           e.purposes = (e.purposes || []).filter((p) => p.actorId !== id);
           e.participants = (e.participants || []).filter((p) => p.characterId !== id);

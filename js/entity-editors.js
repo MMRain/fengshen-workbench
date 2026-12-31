@@ -420,6 +420,31 @@
     return candidate;
   }
 
+  const POWER_FIELD_TYPES = [
+    ['select', '可选项'],
+    ['levels', '有序层级'],
+    ['number', '数值 / 单位'],
+    ['text', '简短文本']
+  ];
+  function isPowerSystem(item) {
+    return Boolean(item && item.kind === 'setting' && item.powerSystem && item.powerSystem.enabled === true);
+  }
+  WB.isPowerSystem = isPowerSystem;
+
+  function powerSystemFieldRow(field) {
+    const item = field || {};
+    const type = POWER_FIELD_TYPES.some((entry) => entry[0] === item.type) ? item.type : 'text';
+    const optionTypes = ['select', 'levels'];
+    return '<div class="wb-power-field-row" data-power-field-row>' +
+      '<input type="hidden" data-power-field-id value="' + esc(item.id || U.uid('powerfield')) + '">' +
+      '<input type="text" data-power-field-name value="' + esc(item.name || '') + '" placeholder="字段名称，如：力量来源" aria-label="力量字段名称">' +
+      '<select data-power-field-type aria-label="字段类型">' + options(POWER_FIELD_TYPES, type) + '</select>' +
+      '<textarea data-power-field-options' + (optionTypes.includes(type) ? '' : ' hidden') + ' rows="2" placeholder="每行一个选项；层级按此顺序排列" aria-label="可选值或有序层级">' + esc((Array.isArray(item.options) ? item.options : []).join('\n')) + '</textarea>' +
+      '<input type="text" data-power-field-unit' + (type === 'number' ? '' : ' hidden') + ' value="' + esc(item.unit || '') + '" placeholder="单位，如：米、次" aria-label="数值单位">' +
+      '<button class="icon-btn we-row-remove" type="button" data-power-field-remove aria-label="移除力量字段">' + UI.ic('close', 14) + '</button>' +
+    '</div>';
+  }
+
   // ---------------- Character ----------------
   function openCharacterEditor(input) {
     const data = WB.Store.data;
@@ -496,6 +521,164 @@
     });
   }
 
+  // ---------------- Character ability ----------------
+  function openAbilityEditor(input, characterId) {
+    const data = WB.Store.data;
+    if (!data) return;
+    const isNew = !input;
+    const existing = (data.abilities || []).filter((ability) => ability && ability.characterId === characterId);
+    const ability = input ? U.clone(input) : {
+      id: U.uid('ability'), characterId: characterId, name: '', effect: '', group: '', parentId: '',
+      powerSystemIds: [], systemValues: {}, properties: {}, customFields: []
+    };
+    ability.powerSystemIds = Array.isArray(ability.powerSystemIds) ? ability.powerSystemIds : [];
+    ability.systemValues = ability.systemValues && typeof ability.systemValues === 'object' && !Array.isArray(ability.systemValues) ? ability.systemValues : {};
+    ability.properties = ability.properties && typeof ability.properties === 'object' && !Array.isArray(ability.properties) ? ability.properties : {};
+    ability.customFields = Array.isArray(ability.customFields) ? ability.customFields : [];
+
+    const systems = (data.world || []).filter((item) => item && item.powerSystem && typeof item.powerSystem === 'object');
+    const activeSystems = systems.filter(isPowerSystem);
+    const linkedSystems = ability.powerSystemIds.map((id) => systems.find((item) => String(item.id) === String(id))).filter(Boolean);
+    const choicesById = new Map();
+    activeSystems.concat(linkedSystems).forEach((item) => choicesById.set(String(item.id), item));
+    const systemChoices = Array.from(choicesById.values());
+    const unavailableLinks = ability.powerSystemIds.filter((id) => !systemChoices.some((item) => String(item.id) === String(id)));
+    const parentAbilities = existing.filter((item) => item.id !== ability.id);
+    const parentOptions = '<option value="">无（独立能力）</option>' + parentAbilities.map((item) =>
+      '<option value="' + esc(item.id) + '"' + (item.id === ability.parentId ? ' selected' : '') + '>' + esc(item.name || item.id) + '</option>'
+    ).join('');
+    const systemChecks = systemChoices.map((system) => {
+      const linked = ability.powerSystemIds.some((id) => String(id) === String(system.id));
+      const isAvailable = isPowerSystem(system);
+      return '<label class="wb-ability-system-choice"><input type="checkbox" class="ab-system-check" value="' + esc(system.id) + '"' + (linked ? ' checked' : '') + '><span><strong>' + esc(system.title || system.id) + '</strong><small>' + (isAvailable ? '可复用力量体系' : '已关联 · 当前未启用') + '</small></span></label>';
+    }).join('') + unavailableLinks.map((id) =>
+      '<label class="wb-ability-system-choice is-missing"><input type="checkbox" class="ab-system-check" value="' + esc(id) + '" checked><span><strong>' + esc(id) + '</strong><small>原关联条目不存在；取消勾选可移除此引用</small></span></label>'
+    ).join('');
+
+    const fieldControl = (system, field, systemValues) => {
+      const values = systemValues[String(system.id)] || {};
+      const value = values[String(field.id)] == null ? '' : String(values[String(field.id)]);
+      const attr = ' data-ability-system-value data-system-id="' + esc(system.id) + '" data-field-id="' + esc(field.id) + '"';
+      if (field.type === 'select' || field.type === 'levels') {
+        const fieldOptions = Array.isArray(field.options) ? field.options : [];
+        const optionsHtml = '<option value="">不填写</option>' + fieldOptions.map((option) =>
+          '<option value="' + esc(option) + '"' + (String(option) === value ? ' selected' : '') + '>' + esc(option) + '</option>'
+        ).join('') + (value && !fieldOptions.some((option) => String(option) === value) ? '<option value="' + esc(value) + '" selected>' + esc(value) + '（现有值）</option>' : '');
+        return '<select' + attr + '>' + optionsHtml + '</select>';
+      }
+      if (field.type === 'number') {
+        return '<div class="wb-ability-number"><input type="number" step="any" value="' + esc(value) + '"' + attr + '>' + (field.unit ? '<span>' + esc(field.unit) + '</span>' : '') + '</div>';
+      }
+      return '<input type="text" value="' + esc(value) + '"' + attr + ' placeholder="可留空">';
+    };
+    const renderSystemFields = (selectedIds, systemValues) => {
+      const selected = new Set((selectedIds || []).map(String));
+      const rows = systemChoices.filter((system) => selected.has(String(system.id))).map((system) => {
+        const fields = Array.isArray(system.powerSystem.fields) ? system.powerSystem.fields.filter((field) => field && typeof field === 'object') : [];
+        if (!fields.length) return '<section class="wb-ability-system-fields"><h4>' + esc(system.title || system.id) + '</h4><p>此力量体系尚未配置字段。</p></section>';
+        return '<section class="wb-ability-system-fields"><h4>' + esc(system.title || system.id) + '</h4><div class="wb-ability-field-grid">' + fields.map((field) => {
+          const control = fieldControl(system, field, systemValues);
+          return '<label class="wb-ability-field"><span>' + esc(field.name || '未命名字段') + '</span>' + control + (field.type === 'levels' ? '<small>按体系中定义的顺序排列</small>' : '') + '</label>';
+        }).join('') + '</div></section>';
+      }).join('');
+      return rows || '<p class="wb-ability-fields-empty">选择一个或多个力量体系；没有合适的体系字段时，可添加能力专属字段。</p>';
+    };
+    const customFieldRow = (field) => '<div class="wb-ability-custom-row" data-ability-custom-row>' +
+      '<input type="hidden" data-ability-custom-id value="' + esc(field && field.id || U.uid('abilityfield')) + '">' +
+      '<input type="text" data-ability-custom-name value="' + esc(field && field.name || '') + '" placeholder="字段名称，如：适用对象">' +
+      '<input type="text" data-ability-custom-value value="' + esc(field && field.value || '') + '" placeholder="内容">' +
+      '<button class="icon-btn we-row-remove" type="button" data-ability-custom-remove aria-label="移除能力专属字段">' + UI.ic('close', 14) + '</button>' +
+    '</div>';
+    const properties = ability.properties;
+    const body =
+      '<div class="ed-form wb-ability-editor"><div class="ed-grid ed-grid-2">' +
+        fld('能力名称', '<input id="ab-name" type="text" value="' + esc(ability.name || '') + '" placeholder="简短名称">', '', 'span-2') +
+        fld('简短效果', '<textarea id="ab-effect" rows="2" placeholder="这项能力能做到什么？">' + esc(ability.effect || '') + '</textarea>', '必填；保留为简短、可单独阅读的效果说明。', 'span-2') +
+        fld('分组', '<input id="ab-group" type="text" value="' + esc(ability.group || '') + '" placeholder="可选，如：身法 / 招式组">', '可留空；简单能力不必归组。') +
+        fld('上级能力', '<select id="ab-parent">' + parentOptions + '</select>', '可选；用于记录子能力或招式。') +
+      '</div>' +
+      '<section class="wb-ability-editor-section"><div class="we-builder-head"><div><strong>关联力量体系</strong><small>可多选；体系字段全部为可选项。</small></div></div>' +
+        '<div class="wb-ability-system-list">' + (systemChecks || '<p class="wb-ability-fields-empty">还没有启用的力量体系。可在「世界」中编辑设定规则条目并配置力量字段。</p>') + '</div>' +
+        '<div id="ab-system-fields">' + renderSystemFields(ability.powerSystemIds, ability.systemValues) + '</div></section>' +
+      '<section class="wb-ability-editor-section"><div class="we-builder-head"><div><strong>能力专属属性</strong><small>不依赖力量体系；按需填写范围、条件、来源、代价与限制。</small></div></div>' +
+        '<div class="ed-grid ed-grid-2">' +
+          fld('范围', '<input type="text" data-ability-property="range" value="' + esc(properties.range || '') + '" placeholder="可选">') +
+          fld('条件', '<input type="text" data-ability-property="conditions" value="' + esc(properties.conditions || '') + '" placeholder="可选">') +
+          fld('力量来源', '<input type="text" data-ability-property="source" value="' + esc(properties.source || '') + '" placeholder="可选">') +
+          fld('代价', '<input type="text" data-ability-property="cost" value="' + esc(properties.cost || '') + '" placeholder="可选">') +
+          fld('限制', '<input type="text" data-ability-property="limitations" value="' + esc(properties.limitations || '') + '" placeholder="可选">') +
+        '</div>' +
+        '<div class="wb-ability-custom-head"><span>其他专属字段</span><button type="button" class="btn btn-ghost btn-sm" id="ab-add-custom">' + UI.ic('plus', 14) + ' 添加字段</button></div>' +
+        '<div class="wb-ability-custom-list" id="ab-custom-list">' + ability.customFields.map(customFieldRow).join('') + '</div></section></div>';
+    UI.modal({
+      title: isNew ? '新增人物能力' : '编辑能力 · ' + (ability.name || ''),
+      body: body, size: 'lg',
+      footer: '<button type="button" class="btn btn-ghost" data-modal-close>取消</button><button type="button" class="btn btn-primary" id="ab-save">' + UI.ic('save', 16) + ' 保存能力</button>',
+      onMount: (rootEl) => {
+        let draftSystemValues = U.clone(ability.systemValues || {});
+        const readSystemValues = () => {
+          const values = U.clone(draftSystemValues || {});
+          rootEl.querySelectorAll('[data-ability-system-value]').forEach((input) => {
+            const systemId = String(input.dataset.systemId || '');
+            const fieldId = String(input.dataset.fieldId || '');
+            if (!values[systemId] || typeof values[systemId] !== 'object' || Array.isArray(values[systemId])) values[systemId] = {};
+            if (input.value === '') delete values[systemId][fieldId];
+            else values[systemId][fieldId] = input.value;
+            if (!Object.keys(values[systemId]).length) delete values[systemId];
+          });
+          return values;
+        };
+        const renderSelectedSystemFields = () => {
+          const values = readSystemValues();
+          draftSystemValues = values;
+          const selected = Array.from(rootEl.querySelectorAll('.ab-system-check:checked')).map((input) => input.value);
+          rootEl.querySelector('#ab-system-fields').innerHTML = renderSystemFields(selected, values);
+        };
+        rootEl.querySelector('.wb-ability-system-list')?.addEventListener('change', (event) => {
+          if (event.target.matches('.ab-system-check')) renderSelectedSystemFields();
+        });
+        rootEl.querySelector('#ab-custom-list')?.addEventListener('click', (event) => {
+          const remove = event.target.closest('[data-ability-custom-remove]');
+          if (remove) remove.closest('[data-ability-custom-row]').remove();
+        });
+        rootEl.querySelector('#ab-add-custom')?.addEventListener('click', () => {
+          rootEl.querySelector('#ab-custom-list').insertAdjacentHTML('beforeend', customFieldRow({ id: U.uid('abilityfield') }));
+        });
+        rootEl.querySelector('#ab-save').addEventListener('click', () => {
+          const name = val(rootEl, '#ab-name');
+          const effect = val(rootEl, '#ab-effect');
+          if (!name || !effect) { UI.toast('请填写能力名称和简短效果', 'err'); return; }
+          const next = U.clone(ability);
+          next.name = name;
+          next.effect = effect;
+          next.group = val(rootEl, '#ab-group');
+          next.parentId = val(rootEl, '#ab-parent');
+          next.powerSystemIds = Array.from(new Set(Array.from(rootEl.querySelectorAll('.ab-system-check:checked')).map((input) => input.value)));
+          next.systemValues = readSystemValues();
+          const nextProperties = Object.assign({}, ability.properties || {});
+          rootEl.querySelectorAll('[data-ability-property]').forEach((input) => {
+            const key = input.dataset.abilityProperty;
+            const value = input.value.trim();
+            if (value) nextProperties[key] = value;
+            else delete nextProperties[key];
+          });
+          next.properties = nextProperties;
+          const previousCustomFields = new Map((ability.customFields || []).filter((field) => field && typeof field === 'object').map((field) => [String(field.id || ''), field]));
+          next.customFields = Array.from(rootEl.querySelectorAll('[data-ability-custom-row]')).map((row) => {
+            const id = row.querySelector('[data-ability-custom-id]').value || U.uid('abilityfield');
+            const fieldName = row.querySelector('[data-ability-custom-name]').value.trim();
+            const value = row.querySelector('[data-ability-custom-value]').value.trim();
+            if (!fieldName && !value) return null;
+            return Object.assign({}, previousCustomFields.get(String(id)) || {}, { id: id, name: fieldName, value: value });
+          }).filter(Boolean);
+          WB.Store.upsertAbility(next);
+          UI.closeModal();
+          UI.toast(isNew ? '已新增人物能力' : '能力已保存');
+        });
+      }
+    });
+  }
+
   // ---------------- World / Setting ----------------
   function openWorldEditor(input, defaultKind, defaultCategory) {
     const data = WB.Store.data;
@@ -516,6 +699,8 @@
     };
     const structuredPoints = (w.points || []).map(parsePoint).filter(Boolean);
     const legacyPoints = (w.points || []).filter((point) => !parsePoint(point));
+    const powerSystem = w.powerSystem && typeof w.powerSystem === 'object' ? w.powerSystem : {};
+    const powerFields = Array.isArray(powerSystem.fields) ? powerSystem.fields : [];
     const pointRow = (item) => '<div class="we-point-row">' +
       '<select class="we-point-key" aria-label="设定项">' + fieldOptions(currentFields, item && item.key) + '</select>' +
       '<input class="we-point-value" type="text" value="' + esc(item && item.value || '') + '" placeholder="几个词或一句短说明" aria-label="设定内容">' +
@@ -535,6 +720,12 @@
         '</div>' +
         '<section class="we-builder"><div class="we-builder-head"><div><strong>快速补充设定</strong><small>选择一个维度，再填短内容；不用写成长段。</small></div><button type="button" class="btn btn-ghost btn-sm" id="we-add-point">' + UI.ic('plus', 14) + ' 添加一项</button></div>' +
           '<div class="we-point-list" id="we-point-list">' + legacyRows + structuredPoints.map((point) => pointRow(point)).join('') + (!legacyRows && !structuredPoints.length ? pointRow(null) : '') + '</div>' +
+        '</section>' +
+        '<section class="wb-power-system-builder"><div class="we-builder-head"><div><strong>可复用力量体系</strong><small>配置字段后，请在“更多信息与关联”中将条目类型设为“设定规则”，再供人物能力关联。</small></div></div>' +
+          '<label class="check-inline"><input id="we-power-enabled" type="checkbox"' + (powerSystem.enabled === true ? ' checked' : '') + '><span>将此设定条目作为力量体系</span></label>' +
+          '<div id="we-power-fields-wrap"' + (powerSystem.enabled === true ? '' : ' hidden') + '><div class="wb-power-fields-head"><span>可复用字段</span><button type="button" class="btn btn-ghost btn-sm" id="we-power-add-field">' + UI.ic('plus', 14) + ' 添加字段</button></div>' +
+            '<div class="wb-power-field-list" id="we-power-field-list">' + powerFields.map(powerSystemFieldRow).join('') + '</div>' +
+            '<p class="fld-hint">有序层级按选项顺序保存。字段和值均可留空；现有条目内容与要点不会被自动解析或替换。</p></div>' +
         '</section>' +
         '<details class="we-more"><summary>更多信息与关联 <span>可选</span></summary><div class="we-more-grid">' +
           fld('条目类型', '<select id="we-kind">' + options(kinds, w.kind) + '</select>') +
@@ -576,6 +767,25 @@
           next.relatedEventIds = selectedValues(rootEl, 'we-events');
           next.relatedCharacterIds = selectedChecks(rootEl, 'we-chars');
           next.sources = Array.prototype.slice.call(rootEl.querySelectorAll('.we-source-value')).map((el) => el.value.trim()).filter(Boolean);
+          const previousFields = new Map((powerFields || []).filter((field) => field && typeof field === 'object').map((field) => [String(field.id || ''), field]));
+          const configuredFields = Array.prototype.slice.call(rootEl.querySelectorAll('[data-power-field-row]')).map((row) => {
+            const id = row.querySelector('[data-power-field-id]').value || U.uid('powerfield');
+            const name = row.querySelector('[data-power-field-name]').value.trim();
+            if (!name) return null;
+            const type = row.querySelector('[data-power-field-type]').value;
+            const field = Object.assign({}, previousFields.get(String(id)) || {}, { id: id, name: name, type: type });
+            if (type === 'select' || type === 'levels') field.options = U.splitLines(row.querySelector('[data-power-field-options]').value);
+            else delete field.options;
+            if (type === 'number') field.unit = row.querySelector('[data-power-field-unit]').value.trim();
+            else delete field.unit;
+            return field;
+          }).filter(Boolean);
+          const enablePowerSystem = rootEl.querySelector('#we-power-enabled').checked;
+          if (enablePowerSystem || Object.keys(powerSystem).length || configuredFields.length) {
+            next.powerSystem = Object.assign({}, powerSystem, { enabled: enablePowerSystem, fields: configuredFields });
+          } else {
+            delete next.powerSystem;
+          }
           WB.Store.upsertWorld(next);
           UI.closeModal();
           UI.toast(isNew ? '已新建条目' : '条目已保存');
@@ -584,6 +794,8 @@
         rootEl.addEventListener('click', (e) => {
           const remove = e.target.closest('[data-we-remove]');
           if (remove) { remove.closest('.we-point-row').remove(); return; }
+          const removePowerField = e.target.closest('[data-power-field-remove]');
+          if (removePowerField) { removePowerField.closest('[data-power-field-row]').remove(); return; }
           if (e.target.closest('#we-add-point')) {
             const fields = worldFieldsFor(val(rootEl, '#we-category'), data);
             rootEl.querySelector('#we-point-list').insertAdjacentHTML('beforeend', pointRow({ key: '', value: '' }));
@@ -595,6 +807,20 @@
           if (e.target.closest('#we-add-source')) {
             rootEl.querySelector('#we-source-list').insertAdjacentHTML('beforeend', '<div class="we-point-row"><input class="we-source-value" type="text" placeholder="资料名称或链接"><button class="icon-btn we-row-remove" type="button" data-we-remove aria-label="移除来源">' + UI.ic('close', 14) + '</button></div>');
           }
+          if (e.target.closest('#we-power-add-field')) {
+            rootEl.querySelector('#we-power-field-list').insertAdjacentHTML('beforeend', powerSystemFieldRow({ id: U.uid('powerfield'), type: 'text' }));
+          }
+        });
+        rootEl.querySelector('#we-power-enabled')?.addEventListener('change', (event) => {
+          rootEl.querySelector('#we-power-fields-wrap').hidden = !event.target.checked;
+        });
+        rootEl.querySelector('#we-power-field-list')?.addEventListener('change', (event) => {
+          const fieldType = event.target.closest('[data-power-field-type]');
+          if (!fieldType) return;
+          const row = fieldType.closest('[data-power-field-row]');
+          const type = fieldType.value;
+          row.querySelector('[data-power-field-options]').hidden = type !== 'select' && type !== 'levels';
+          row.querySelector('[data-power-field-unit]').hidden = type !== 'number';
         });
         rootEl.querySelector('#we-category')?.addEventListener('change', (e) => {
           const value = e.target.value;
@@ -891,7 +1117,7 @@
   }
 
   WB.Edit = {
-    character: openCharacterEditor, world: openWorldEditor, revelation: openRevelationEditor,
+    character: openCharacterEditor, ability: openAbilityEditor, world: openWorldEditor, revelation: openRevelationEditor,
     foreshadow: openForeshadowEditor, question: openQuestionEditor, chapter: openChapterEditor, thread: openThreadEditor
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -113,7 +113,7 @@
     if (!c) return Views.notFound(ctx, '找不到这个角色', '角色可能已被删除，或链接有误。');
     const ui = ctx.ui || (ctx.ui = {});
     const workspaceTabs = ui.characterWorkspace || (ui.characterWorkspace = {});
-    const tabNames = ['story', 'relations', 'profile'];
+    const tabNames = ['story', 'relations', 'abilities', 'profile'];
     const activeTab = tabNames.includes(workspaceTabs[c.id]) ? workspaceTabs[c.id] : 'story';
 
     const list = d.characters || [];
@@ -146,6 +146,9 @@
     const fores = (d.foreshadows || []).filter((f) => (f.characterIds || []).includes(c.id));
     const quests = (d.openQuestions || []).filter((q) => (q.characterIds || []).includes(c.id));
     const worlds = (d.world || []).filter((w) => (w.relatedCharacterIds || []).includes(c.id));
+    const characterAbilities = (d.abilities || []).filter((ability) => ability && ability.characterId === c.id);
+    const abilityById = new Map(characterAbilities.map((ability) => [String(ability.id), ability]));
+    const powerSystemById = new Map((d.world || []).map((item) => [String(item.id), item]));
 
     const relationStatus = { confirmed: '已确认', directional: '方向已定', pending: '待定', suggested: '建议' };
     const relationHtml = characterRelations.length
@@ -260,7 +263,7 @@
         '<div class="wb-character-drive-grid">' +
           '<section><span>种族 / 出身</span><p>' + esc(c.identity || '—') + '</p></section>' +
           '<section><span>阵营 / 所属</span><p>' + esc(c.faction || '—') + '</p></section>' +
-          '<section><span>能力与限制</span><p>' + esc(c.abilities || '尚未填写。') + '</p></section>' +
+          '<section><span>旧能力概述 / 限制（原文保留）</span><p>' + esc(c.abilities || '尚未填写。') + '</p></section>' +
           (c.authorTruth ? '<section>' + UI.layerBox({ kind: 'truth', label: '作者真相（仅作者可见）', text: c.authorTruth }) + '</section>' : '') +
           (c.readerKnown ? '<section>' + UI.layerBox({ kind: 'reader', label: '读者目前已知', text: c.readerKnown }) + '</section>' : '') +
           (c.openNote ? '<section><span>待定边界 / 创作提醒</span><p>' + esc(c.openNote) + '</p></section>' : '') +
@@ -268,6 +271,52 @@
         (c.poolDetail ? '<details class="card details-card"><summary><span>' + ic('book', 16) + ' 历史角色池资料</span><span class="muted">旧字段保留，不参与人物分类或追踪</span></summary><div class="prose pre-line">' + esc(c.poolDetail) + '</div></details>' : '') +
         ((c.sources || []).length ? '<div class="sources-row"><span class="muted">资料来源：</span>' + c.sources.map((s) => '<span class="tag">' + esc(s) + '</span>').join('') + '</div>' : '') +
       '</div></details>';
+
+    const abilityValueRows = (ability) => {
+      const rows = [];
+      const propertyLabels = { range: '范围', conditions: '条件', source: '力量来源', cost: '代价', limitations: '限制' };
+      Object.keys(ability.properties || {}).forEach((key) => {
+        const value = ability.properties[key];
+        if (value == null || value === '') return;
+        const label = propertyLabels[key] || key;
+        const text = typeof value === 'string' ? value : JSON.stringify(value);
+        rows.push('<div class="wb-ability-value"><span>' + esc(label) + '</span><strong>' + esc(text) + '</strong></div>');
+      });
+      (ability.powerSystemIds || []).forEach((systemId) => {
+        const system = powerSystemById.get(String(systemId));
+        const values = ability.systemValues && ability.systemValues[String(systemId)] || {};
+        const schema = system && system.powerSystem && Array.isArray(system.powerSystem.fields) ? system.powerSystem.fields : [];
+        Object.keys(values).forEach((fieldId) => {
+          const value = values[fieldId];
+          if (value == null || value === '') return;
+          const field = schema.find((item) => String(item.id) === String(fieldId));
+          const label = (system ? system.title : String(systemId)) + ' · ' + (field ? field.name : String(fieldId));
+          rows.push('<div class="wb-ability-value"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></div>');
+        });
+      });
+      (ability.customFields || []).forEach((field) => {
+        if (!field || (!field.name && !field.value)) return;
+        rows.push('<div class="wb-ability-value"><span>' + esc(field.name || '专属字段') + '</span><strong>' + esc(field.value || '') + '</strong></div>');
+      });
+      return rows.length ? '<div class="wb-ability-value-grid">' + rows.join('') + '</div>' : '';
+    };
+    const abilityCards = characterAbilities.length
+      ? '<div class="wb-ability-list">' + characterAbilities.map((ability) => {
+          const systems = (ability.powerSystemIds || []).map((systemId) => {
+            const system = powerSystemById.get(String(systemId));
+            return '<span class="wb-ability-system-chip">' + esc(system ? system.title : String(systemId) + ' · 未找到') + '</span>';
+          }).join('');
+          const parent = ability.parentId ? abilityById.get(String(ability.parentId)) : null;
+          return '<article class="wb-ability-card"><div class="wb-ability-card-head"><div><h4>' + esc(ability.name || '未命名能力') + '</h4>' +
+            (ability.group ? '<span class="wb-ability-group">' + esc(ability.group) + '</span>' : '') +
+            (parent ? '<span class="wb-ability-parent">子项 · ' + esc(parent.name || parent.id) + '</span>' : '') +
+            '</div><div class="wb-ability-actions"><button class="btn btn-ghost btn-sm" type="button" data-char-ability-edit="' + esc(ability.id) + '">编辑</button><button class="btn btn-ghost btn-sm btn-danger-text" type="button" data-char-ability-delete="' + esc(ability.id) + '">移除</button></div></div>' +
+            '<p class="wb-ability-effect">' + esc(ability.effect || '') + '</p>' +
+            (systems ? '<div class="wb-ability-system-chips">' + systems + '</div>' : '') + abilityValueRows(ability) +
+          '</article>';
+        }).join('') + '</div>'
+      : '<div class="wb-empty-inline"><strong>还没有结构化能力条目。</strong><span>旧能力概述仍保存在「档案与信息」中；可以从一项能力开始逐步建立详录。</span></div>';
+    const abilitiesHtml = '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物能力</h3><p>每项能力独立保存；力量体系字段和能力专属属性均可按需填写。</p></div><button class="btn btn-primary btn-sm" id="char-ability-new" type="button">' + ic('plus', 13) + ' 新增能力</button></div>' + abilityCards + '</section>';
 
     const threadHtml =
       '<section class="wb-section"><div class="wb-section-heading"><div><h3>人物关联的故事线</h3><p>关联由你明确设置；情节点共属不会自动改变人物与故事线的关系。</p></div><div class="wb-inline-actions"><span class="wb-count">' + threads.length + ' 条</span><button class="btn btn-secondary btn-sm" id="char-threads-edit" type="button">' + ic('edit', 13) + ' 调整关联</button></div></div>' +
@@ -300,13 +349,16 @@
       '<div class="wb-character-tabs" role="tablist" aria-label="人物工作区视图">' +
         '<button type="button" role="tab" id="char-tab-story" aria-controls="char-panel" tabindex="' + (activeTab === 'story' ? '0' : '-1') + '" aria-selected="' + (activeTab === 'story' ? 'true' : 'false') + '" class="wb-character-tab' + (activeTab === 'story' ? ' is-active' : '') + '" data-char-tab="story">故事轨迹 <span>' + (activityEvents.length + states.length) + '</span></button>' +
         '<button type="button" role="tab" id="char-tab-relations" aria-controls="char-panel" tabindex="' + (activeTab === 'relations' ? '0' : '-1') + '" aria-selected="' + (activeTab === 'relations' ? 'true' : 'false') + '" class="wb-character-tab' + (activeTab === 'relations' ? ' is-active' : '') + '" data-char-tab="relations">关系网络 <span>' + (characterRelations.length + relationshipStates.length + commonEvents.length) + '</span></button>' +
+        '<button type="button" role="tab" id="char-tab-abilities" aria-controls="char-panel" tabindex="' + (activeTab === 'abilities' ? '0' : '-1') + '" aria-selected="' + (activeTab === 'abilities' ? 'true' : 'false') + '" class="wb-character-tab' + (activeTab === 'abilities' ? ' is-active' : '') + '" data-char-tab="abilities">能力 <span>' + characterAbilities.length + '</span></button>' +
         '<button type="button" role="tab" id="char-tab-profile" aria-controls="char-panel" tabindex="' + (activeTab === 'profile' ? '0' : '-1') + '" aria-selected="' + (activeTab === 'profile' ? 'true' : 'false') + '" class="wb-character-tab' + (activeTab === 'profile' ? ' is-active' : '') + '" data-char-tab="profile">档案与信息 <span>' + (knowledgeRelations.length + revs.length + fores.length + quests.length + worlds.length + (c.authorTruth ? 1 : 0) + (c.readerKnown ? 1 : 0)) + '</span></button>' +
       '</div>' +
       (activeTab === 'story'
         ? '<div class="wb-character-panel" id="char-panel" role="tabpanel" aria-labelledby="char-tab-story" tabindex="0"><div class="wb-character-workgrid"><section class="wb-section"><div class="wb-section-heading"><div><h3>人物状态轨迹</h3><p>把健康、能力、物品、目标、所知和关系变化放回触发它的情节点中查看。</p></div><button class="btn btn-secondary btn-sm" id="char-state-new" type="button">' + ic('plus', 13) + ' 记录变化</button></div>' + stateHtml + '</section><section class="wb-section"><div class="wb-section-heading"><div><h3>在故事中的行动</h3><p>按情节点回看人物的参与、推动目的与观察记录。</p></div><div class="wb-inline-actions"><button class="btn btn-secondary btn-sm" id="char-event-attach" type="button">' + ic('link', 13) + ' 加入已有情节点</button><button class="btn btn-primary btn-sm" id="char-event-new" type="button">' + ic('plus', 13) + ' 新建情节点</button></div></div>' + activityHtml + '</section></div>' + threadHtml + '</div>'
         : activeTab === 'relations'
           ? '<div class="wb-character-panel" id="char-panel" role="tabpanel" aria-labelledby="char-tab-relations" tabindex="0"><section class="wb-section"><div class="wb-section-heading"><div><h3>人物之间的明确关系</h3><p>先在此登记双方关系；升温、恶化或破裂等转折，请在情节点上记录关系变化。</p></div><div class="wb-inline-actions"><button class="btn btn-secondary btn-sm" id="char-relation-change-new" type="button">' + ic('spark', 13) + ' 记录关系变化</button><button class="btn btn-secondary btn-sm" id="char-relation-new" type="button">' + ic('plus', 13) + ' 建立关系</button></div></div>' + relationHtml + '<div class="wb-relation-history"><div class="wb-section-heading"><div><h3>关系的建立与演变</h3><p>每次转折绑定情节点；这条双人关系轨迹也会显示在另一方人物页。</p></div><span class="wb-count">' + relationshipStates.length + ' 次</span></div>' + relationshipTrackHtml + '</div></section><section class="wb-section"><div class="wb-section-heading"><div><h3>共同参与的情节点</h3><p>共同出场是事实记录，不等同于人物关系。</p></div><span class="wb-count">' + commonEvents.length + ' 个</span></div>' + commonHtml + '</section></div>'
-          : '<div class="wb-character-panel" id="char-panel" role="tabpanel" aria-labelledby="char-tab-profile" tabindex="0">' + knowledgeHtml + profileHtml + otherRelations + '</div>');
+          : activeTab === 'abilities'
+            ? '<div class="wb-character-panel" id="char-panel" role="tabpanel" aria-labelledby="char-tab-abilities" tabindex="0">' + abilitiesHtml + '</div>'
+            : '<div class="wb-character-panel" id="char-panel" role="tabpanel" aria-labelledby="char-tab-profile" tabindex="0">' + knowledgeHtml + profileHtml + otherRelations + '</div>');
 
     return {
       title: c.name,
@@ -334,6 +386,17 @@
           });
         });
         rootEl.querySelector('#char-edit')?.addEventListener('click', () => WB.Edit.character(c));
+        rootEl.querySelector('#char-ability-new')?.addEventListener('click', () => WB.Edit.ability(null, c.id));
+        rootEl.querySelectorAll('[data-char-ability-edit]').forEach((button) => button.addEventListener('click', () => {
+          const ability = (WB.Store.data.abilities || []).find((item) => item.id === button.dataset.charAbilityEdit);
+          if (ability) WB.Edit.ability(ability, c.id);
+        }));
+        rootEl.querySelectorAll('[data-char-ability-delete]').forEach((button) => button.addEventListener('click', async () => {
+          const ability = (WB.Store.data.abilities || []).find((item) => item.id === button.dataset.charAbilityDelete);
+          if (!ability) return;
+          const ok = await UI.confirm({ title: '移除人物能力', message: '确定移除能力「' + (ability.name || ability.id) + '」？', detail: '人物的旧能力概述不会受影响；子能力会变为独立条目。', confirmText: '移除能力', danger: true });
+          if (ok) WB.Store.deleteAbility(ability.id);
+        }));
         rootEl.querySelector('#char-state-new')?.addEventListener('click', () => WB.openCharacterStateEditor && WB.openCharacterStateEditor(c.id, null));
         rootEl.querySelector('#char-relation-new')?.addEventListener('click', () => WB.openRelationEditor && WB.openRelationEditor('character', null, { fromType: 'character', fromId: c.id }));
         rootEl.querySelector('#char-relation-change-new')?.addEventListener('click', () => WB.openCharacterStateEditor && WB.openCharacterStateEditor(c.id, null, 'relationship'));
@@ -455,7 +518,7 @@
       content += '<section class="section-block"><h3 class="sec-title"><span class="cat-dot"></span>' + esc(cat) + ' <span class="muted">' + items.length + ' 条</span></h3>' +
         '<div class="lore-grid">' + items.map((w) =>
           '<article class="lore-card' + (w.secret ? ' is-secret' : '') + '" data-goto="#/world/' + encodeURIComponent(w.id) + '" tabindex="0" role="link">' +
-            '<div class="lore-head"><div><span class="badge bd-gray">' + esc(w.category || '未分类') + '</span> ' + (w.secret ? UI.secretBadge('隐藏设定') : '') + '</div><span class="lore-status">' + esc(w.status || '') + '</span></div>' +
+            '<div class="lore-head"><div><span class="badge bd-gray">' + esc(w.category || '未分类') + '</span> ' + (w.secret ? UI.secretBadge('隐藏设定') : '') + (WB.isPowerSystem && WB.isPowerSystem(w) ? '<span class="badge bd-gray">力量体系</span>' : '') + '</div><span class="lore-status">' + esc(w.status || '') + '</span></div>' +
             '<h4>' + esc(w.title) + '</h4>' +
             '<p>' + esc(U.truncate(w.summary || '', 110)) + '</p>' +
             ((w.points || []).length ? '<ul class="lore-points">' + w.points.slice(0, 3).map((p) => '<li>' + esc(U.truncate(p, 52)) + '</li>').join('') + '</ul>' : '') +
@@ -508,6 +571,19 @@
     const backHash = kind === 'setting' ? '#/settings' : '#/world';
     const relEvents = (w.relatedEventIds || []).map((eid) => B.eventOf(d, eid)).filter(Boolean);
     const relChars = (w.relatedCharacterIds || []).map((cid) => B.charOf(d, cid)).filter(Boolean);
+    const powerFieldTypes = { select: '可选项', levels: '有序层级', number: '数值 / 单位', text: '简短文本' };
+    const powerFields = WB.isPowerSystem && WB.isPowerSystem(w) && Array.isArray(w.powerSystem.fields) ? w.powerSystem.fields.filter((field) => field && typeof field === 'object') : [];
+    const powerSystemHtml = WB.isPowerSystem && WB.isPowerSystem(w)
+      ? '<section class="card section-card"><h3 class="sec-title">可复用力量体系字段</h3><p class="muted">人物能力可关联此体系；每个字段都可以留空。</p>' +
+        (powerFields.length ? '<div class="wb-ability-value-grid">' + powerFields.map((field) => {
+          const type = powerFieldTypes[field.type] || powerFieldTypes.text;
+          const detail = field.type === 'select' || field.type === 'levels'
+            ? (Array.isArray(field.options) ? field.options.join(field.type === 'levels' ? ' → ' : ' / ') : '')
+            : field.type === 'number' ? (field.unit ? '单位：' + field.unit : '数值') : '可输入简短文本';
+          return '<div class="wb-ability-value"><span>' + esc(field.name || '未命名字段') + ' · ' + esc(type) + '</span><strong>' + esc(detail || '尚未配置选项') + '</strong></div>';
+        }).join('') + '</div>' : '<p class="muted">尚未配置字段。</p>') +
+      '</section>'
+      : '';
 
     const html =
       '<div class="detail-nav"><a class="crumb" href="' + backHash + '">' + ic('arrowLeft', 15) + ' 返回' + (kind === 'setting' ? '设定规则' : '世界观') + '</a><div class="pager">' +
@@ -522,6 +598,7 @@
       '<section class="card section-card"><p class="prose">' + esc(w.summary || '尚未填写概述。') + '</p>' +
         ((w.points || []).length ? '<ul class="point-list">' + w.points.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
       '</section>' +
+      powerSystemHtml +
       ((w.authorTruth || w.readerKnown) ? '<div class="grid-2">' +
         (w.authorTruth ? UI.layerBox({ kind: 'truth', label: '作者真相 / 实际规则', text: w.authorTruth }) : '') +
         (w.readerKnown ? UI.layerBox({ kind: 'reader', label: '读者目前已知', text: w.readerKnown }) : '') +
