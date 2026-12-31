@@ -7,6 +7,101 @@
 
   function sortedEvents(data) { return data.events.slice().sort((a, b) => (a.order || 0) - (b.order || 0)); }
 
+  function chapterAnchor(event) {
+    const value = Number(event && event.chapterNo);
+    if (Number.isInteger(value) && value > 0) return value;
+    const match = /(?:第\s*)?(\d+)\s*章/.exec(String(event && event.chapter || ''));
+    return match ? Number(match[1]) : null;
+  }
+
+  function eventSignalsFor(event, characterId) {
+    const signals = [];
+    const addDirectSignal = (status, directLabel, pendingLabel, suggestedLabel) => {
+      const state = String(status || '').toLowerCase();
+      if (state === 'confirmed' || state === 'directional') {
+        signals.push({ rank: 3, label: directLabel });
+      } else if (state === 'pending') {
+        signals.push({ rank: 1, label: pendingLabel });
+      } else if (state === 'suggested') {
+        signals.push({ rank: 1, label: suggestedLabel });
+      } else {
+        signals.push({ rank: 1, label: directLabel === '直接参与' ? '参与记录' : '目的记录' });
+      }
+    };
+    (event.participants || []).forEach((person) => {
+      if (person && String(person.characterId) === String(characterId)) addDirectSignal(person.status, '直接参与', '待定参与', '建议参与');
+    });
+    (event.purposes || []).forEach((purpose) => {
+      if (purpose && String(purpose.actorId) === String(characterId)) addDirectSignal(purpose.status, '推动目的', '待定目的', '建议目的');
+    });
+    if ((event.observers || []).some((observer) => observer && String(observer.characterId) === String(characterId))) {
+      signals.push({ rank: 2, label: '观察' });
+    }
+    if (String(event.povCharacterId || '') === String(characterId)) signals.push({ rank: 1, label: '视角' });
+    return signals;
+  }
+
+  function compareStoryTimeDescending(left, right) {
+    const leftTime = UI.eventTimeSort(left.event);
+    const rightTime = UI.eventTimeSort(right.event);
+    if (leftTime.day != null && rightTime.day != null) {
+      if (leftTime.day !== rightTime.day) return rightTime.day - leftTime.day;
+      if (leftTime.slot !== rightTime.slot) return rightTime.slot - leftTime.slot;
+      if (leftTime.clock !== rightTime.clock) return rightTime.clock - leftTime.clock;
+    } else if (leftTime.day != null) return -1;
+    else if (rightTime.day != null) return 1;
+    return 0;
+  }
+
+  function compareActivity(left, right) {
+    if (left.kind !== right.kind) return right.kind - left.kind;
+    if (left.kind === 1 && left.chapterNo !== right.chapterNo) return right.chapterNo - left.chapterNo;
+    if (left.kind === 0) {
+      const timeOrder = compareStoryTimeDescending(left, right);
+      if (timeOrder) return timeOrder;
+      const leftHasTime = UI.eventTimeSort(left.event).day != null;
+      const rightHasTime = UI.eventTimeSort(right.event).day != null;
+      if (!leftHasTime && !rightHasTime) {
+        const orderDifference = Number(right.event.order || 0) - Number(left.event.order || 0);
+        if (orderDifference) return orderDifference;
+      }
+    }
+    if (left.signal.rank !== right.signal.rank) return right.signal.rank - left.signal.rank;
+    if (left.kind === 1) {
+      const timeOrder = compareStoryTimeDescending(left, right);
+      if (timeOrder) return timeOrder;
+    }
+    const orderDifference = Number(right.event.order || 0) - Number(left.event.order || 0);
+    return orderDifference || right.eventIndex - left.eventIndex;
+  }
+
+  function recentCharacterActivities(data) {
+    const events = sortedEvents(data);
+    const characterIds = new Set((data.characters || []).map((character) => String(character.id)));
+    const chapterNos = Array.from(new Set(events.map(chapterAnchor).filter((value) => value != null))).sort((a, b) => b - a).slice(0, 3);
+    const recentChapters = new Set(chapterNos);
+    const activities = new Map();
+    events.forEach((event, eventIndex) => {
+      const chapterNo = chapterAnchor(event);
+      if (chapterNo != null && !recentChapters.has(chapterNo)) return;
+      const kind = chapterNo == null ? 0 : 1;
+      const linkedIds = new Set();
+      (event.participants || []).forEach((person) => { if (person && person.characterId) linkedIds.add(String(person.characterId)); });
+      (event.purposes || []).forEach((purpose) => { if (purpose && purpose.actorId) linkedIds.add(String(purpose.actorId)); });
+      (event.observers || []).forEach((observer) => { if (observer && observer.characterId) linkedIds.add(String(observer.characterId)); });
+      if (event.povCharacterId) linkedIds.add(String(event.povCharacterId));
+      linkedIds.forEach((id) => {
+        if (!characterIds.has(id)) return;
+        const signal = eventSignalsFor(event, id).sort((a, b) => b.rank - a.rank)[0];
+        if (!signal) return;
+        const candidate = { kind: kind, chapterNo: chapterNo, event: event, eventIndex: eventIndex, signal: signal };
+        const current = activities.get(id);
+        if (!current || compareActivity(candidate, current) < 0) activities.set(id, candidate);
+      });
+    });
+    return { activities: activities, hasNumberedChapters: chapterNos.length > 0 };
+  }
+
 
   // ============================================================
   // Characters list
@@ -50,43 +145,60 @@
       return U.includesText(haystack, q);
     };
     const filtered = (d.characters || []).filter(matches);
-    const eventCount = (character) => (d.events || []).filter((event) =>
-      (event.participants || []).some((person) => person.characterId === character.id) ||
-      (event.purposes || []).some((purpose) => purpose.actorId === character.id) ||
-      (event.observers || []).some((observer) => observer.characterId === character.id)
-    ).length;
-    const threadCount = (character) => (d.threads || []).filter((thread) =>
-      (thread.characterIds || []).includes(character.id)
-    ).length;
-    const trackingLabel = (character) => WB.isCharacterTracked(character) ? '看板追踪中' : '未追踪';
-    const characterCard = (character) =>
-      '<a class="char-card wb-library-card" href="#/characters/' + encodeURIComponent(character.id) + '" style="--accent:' + esc(character.color || '#999') + '">' +
-        '<div class="char-card-head"><span class="avatar">' + esc(U.initial(character.name)) + '</span><div class="char-card-title"><h3>' + esc(character.name || character.id) + (character.secret ? ' ' + ic('lock', 13) : '') + '</h3><p>' + esc(character.role || character.identity || '') + '</p></div></div>' +
-        '<div class="char-tags">' +
-          (character.subcategory ? '<span class="wb-taxonomy-chip">' + esc(character.subcategory) + '</span>' : '') +
-          recordTags(character).slice(0, 4).map((tag) => '<span class="wb-taxonomy-chip is-tag">#' + esc(tag) + '</span>').join('') +
-          '<span class="wb-library-tracking' + (WB.isCharacterTracked(character) ? ' is-tracked' : '') + '">' + trackingLabel(character) + '</span>' +
-        '</div>' +
-        '<p class="char-summary">' + esc(U.truncate(character.summary || '', 110)) + '</p>' +
-        '<div class="char-foot"><span class="char-status">' + esc(character.status || '状态待补') + '</span><span class="muted">' + eventCount(character) + ' 个情节点 · ' + threadCount(character) + ' 条故事线</span></div>' +
-      '</a>';
+    const recent = recentCharacterActivities(d);
+    const categoryRank = new Map(categoryNames.map((name, index) => [name, index]));
+    const comparePeople = (left, right) => {
+      const leftRank = categoryRank.has(String(left.category || '').trim()) ? categoryRank.get(String(left.category || '').trim()) : categoryNames.length;
+      const rightRank = categoryRank.has(String(right.category || '').trim()) ? categoryRank.get(String(right.category || '').trim()) : categoryNames.length;
+      if (leftRank !== rightRank) return leftRank - rightRank;
+      const leftActivity = recent.activities.get(String(left.id));
+      const rightActivity = recent.activities.get(String(right.id));
+      if (leftActivity && !rightActivity) return -1;
+      if (!leftActivity && rightActivity) return 1;
+      if (leftActivity && rightActivity) return compareActivity(leftActivity, rightActivity);
+      return 0;
+    };
+    const activityCue = (character) => {
+      const activity = recent.activities.get(String(character.id));
+      if (!activity) return recent.hasNumberedChapters ? '近三章暂无记录' : '暂无参与记录';
+      const signal = activity.signal.label;
+      if (activity.kind === 1) return '第' + activity.chapterNo + '章 · ' + signal;
+      const fallback = UI.eventTimeSort(activity.event).day != null ? '按故事时间' : '按情节点顺序';
+      return fallback + ' · ' + signal;
+    };
+    const characterCard = (character) => {
+      const pinned = Boolean(character.libraryPinned);
+      const importance = String(character.category || '').trim() || '未分类';
+      const activity = recent.activities.get(String(character.id));
+      const eventLink = activity ? '#/event/' + encodeURIComponent(activity.event.id) : '';
+      const activityText = activityCue(character);
+      return '<article class="char-card wb-library-card' + (pinned ? ' is-pinned' : '') + '" style="--accent:' + esc(character.color || '#999') + '">' +
+        '<div class="wb-library-card-top"><a class="wb-library-main" href="#/characters/' + encodeURIComponent(character.id) + '"><span class="avatar">' + esc(U.initial(character.name)) + '</span><span class="char-card-title"><strong>' + esc(character.name || character.id) + (character.secret ? ' ' + ic('lock', 12) : '') + '</strong><small>' + esc(character.role || character.identity || '') + '</small></span></a>' +
+          '<button class="wb-library-pin' + (pinned ? ' is-active' : '') + '" type="button" data-character-pin="' + esc(character.id) + '" aria-pressed="' + (pinned ? 'true' : 'false') + '" aria-label="' + (pinned ? '取消' : '手动') + '置顶 ' + esc(character.name || character.id) + '" title="' + (pinned ? '取消手动置顶' : '手动置顶') + '">' + ic('pin', 14) + '<span>' + (pinned ? '已置顶' : '置顶') + '</span></button></div>' +
+        '<div class="wb-library-card-info"><span class="wb-taxonomy-chip wb-library-importance">' + esc(importance) + '</span>' + (character.subcategory ? '<span class="wb-taxonomy-chip wb-library-subcategory">' + esc(character.subcategory) + '</span>' : '') + '</div>' +
+        '<a class="wb-library-activity" href="' + (eventLink || '#/characters/' + encodeURIComponent(character.id)) + '" title="' + esc(activityText) + '">' + ic(activity && activity.signal.rank >= 3 ? 'users' : 'clock', 13) + '<span>' + esc(activityText) + '</span></a>' +
+      '</article>';
+    };
 
+    const sortPeople = (people) => people.slice().sort(comparePeople);
+    const pinnedPeople = sortPeople(filtered.filter((character) => character.libraryPinned));
     const groups = categoryNames.map((name) => ({
       name: name,
-      people: filtered.filter((character) => String(character.category || '').trim() === name)
+      people: sortPeople(filtered.filter((character) => !character.libraryPinned && String(character.category || '').trim() === name))
     })).filter((group) => group.people.length);
-    const unclassified = filtered.filter((character) => !String(character.category || '').trim());
+    const unclassified = sortPeople(filtered.filter((character) => !character.libraryPinned && !String(character.category || '').trim()));
     if (unclassified.length) groups.push({ name: '未分类（保留旧人物）', people: unclassified });
 
-    const content = groups.length
-      ? groups.map((group) =>
+    const content = pinnedPeople.length || groups.length
+      ? (pinnedPeople.length ? '<section class="section-block wb-library-group wb-library-pinned-group"><h3 class="sec-title">' + ic('pin', 17) + ' 手动置顶 <span class="muted">' + pinnedPeople.length + ' 位</span></h3><div class="char-grid wb-character-library-grid">' + pinnedPeople.map(characterCard).join('') + '</div></section>' : '') +
+        groups.map((group) =>
           '<section class="section-block wb-library-group"><h3 class="sec-title">' + ic('users', 17) + ' ' + esc(group.name) + ' <span class="muted">' + group.people.length + ' 位</span></h3>' +
           '<div class="char-grid wb-character-library-grid">' + group.people.map(characterCard).join('') + '</div></section>'
         ).join('')
       : '<div class="card">' + UI.empty('没有符合条件的人物。', 'characters') + '</div>';
 
     const html =
-      '<section class="wb-page-intro"><div><span class="eyebrow">人物 · 按叙事分量整理</span><h2>人物库</h2><p>分类只表示人物在整部作品中的叙事分量；标签用于补充阵营、身份、视角等横向信息。追踪状态独立管理。</p></div><div class="wb-intro-actions"><button class="btn btn-secondary" type="button" data-manage-narrative-taxonomy="character">管理人物分类</button><button class="btn btn-primary" id="char-new" type="button">' + ic('plus', 16) + ' 新增人物</button></div></section>' +
+      '<section class="wb-page-intro"><div><span class="eyebrow">人物 · 按叙事分量整理</span><h2>人物库</h2><p>先看手动置顶，再按叙事分量与近三章参与排序；待定 / 建议记录不计为强参与。筛选和搜索用于辅助定位。</p></div><div class="wb-intro-actions"><button class="btn btn-secondary" type="button" data-manage-narrative-taxonomy="character">管理人物分类</button><button class="btn btn-primary" id="char-new" type="button">' + ic('plus', 16) + ' 新增人物</button></div></section>' +
       '<div class="wb-filterbar wb-library-filterbar"><label class="wb-filter-select"><span>叙事分类</span><select id="f-chars-category">' + categoryOptions + '</select></label><label class="wb-filter-select"><span>细分分类</span><select id="f-chars-subcategory"' + (category ? '' : ' disabled') + '>' + subcategoryOptions + '</select></label><label class="wb-filter-select"><span>档案状态</span><select id="f-chars-status">' + statusOptions + '</select></label><div class="wb-search"><span>' + ic('search', 15) + '</span><input id="f-chars-q" type="search" placeholder="搜索姓名、身份、简介、标签…" value="' + esc(q) + '"></div><span class="wb-filter-count">' + filtered.length + ' / ' + (d.characters || []).length + ' 位人物</span></div>' +
       content;
 
@@ -101,6 +213,13 @@
         rootEl.querySelector('#f-chars-subcategory')?.addEventListener('change', (event) => { ui.subcategory = event.target.value; ctx.render(); });
         rootEl.querySelector('[data-manage-narrative-taxonomy="character"]')?.addEventListener('click', () => WB.openNarrativeClassificationManager('character'));
         rootEl.querySelector('#char-new')?.addEventListener('click', () => WB.Edit.character(null));
+        rootEl.querySelectorAll('[data-character-pin]').forEach((button) => button.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const character = (WB.Store.data.characters || []).find((item) => String(item.id) === String(button.dataset.characterPin));
+          if (!character) return;
+          WB.Store.touch(() => { character.libraryPinned = !character.libraryPinned; });
+        }));
       }
     };
   };
