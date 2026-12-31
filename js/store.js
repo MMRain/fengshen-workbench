@@ -412,17 +412,38 @@
 
     deleteAbility(id) {
       this.touch(() => {
-        this.data.abilities = (this.data.abilities || []).filter((ability) => ability.id !== id);
+        const removed = (this.data.abilities || []).find((ability) => String(ability.id) === String(id));
+        this.data.abilities = (this.data.abilities || []).filter((ability) => String(ability.id) !== String(id));
         (this.data.abilities || []).forEach((ability) => {
-          if (ability.parentId === id) ability.parentId = '';
+          if (String(ability.parentId || '') === String(id)) ability.parentId = '';
+        });
+        this.removeRelationsFor('ability', id);
+        this.data.characterStates = (this.data.characterStates || []).map((state) => {
+          if (String(state.abilityId || '') !== String(id)) return state;
+          const retained = Object.assign({}, state, {
+            abilityId: '',
+            abilityName: state.abilityName || (removed && removed.name) || ''
+          });
+          return retained;
         });
       });
     }
 
     deleteCharacter(id) {
       this.touch(() => {
+        const removedAbilities = (this.data.abilities || []).filter((ability) => String(ability.characterId) === String(id));
         this.data.characters = this.data.characters.filter((c) => c.id !== id);
-        this.data.abilities = (this.data.abilities || []).filter((ability) => ability.characterId !== id);
+        this.data.abilities = (this.data.abilities || []).filter((ability) => String(ability.characterId) !== String(id));
+        removedAbilities.forEach((ability) => {
+          this.removeRelationsFor('ability', ability.id);
+          this.data.characterStates = (this.data.characterStates || []).map((state) => {
+            if (String(state.abilityId || '') !== String(ability.id)) return state;
+            return Object.assign({}, state, {
+              abilityId: '',
+              abilityName: state.abilityName || ability.name || ''
+            });
+          });
+        });
         for (const e of this.data.events) {
           e.purposes = (e.purposes || []).filter((p) => p.actorId !== id);
           e.participants = (e.participants || []).filter((p) => p.characterId !== id);

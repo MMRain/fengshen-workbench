@@ -9,6 +9,7 @@
     { id: 'event', label: '情节点' },
     { id: 'thread', label: '故事线' },
     { id: 'character', label: '人物' },
+    { id: 'ability', label: '人物能力' },
     { id: 'world', label: '世界对象 / 规则' },
     { id: 'foreshadow', label: '伏笔' },
     { id: 'revelation', label: '揭露' },
@@ -35,6 +36,9 @@
     { domain: 'people', value: 'observes', label: '观察 / 暗中观察', from: ['character'], to: ['event'] },
     { domain: 'people', value: 'drives', label: '推动 / 追求目标', from: ['character'], to: ['event'] },
     { domain: 'people', value: 'changes-state', label: '改变人物状态', from: ['event'], to: ['character'], stateChange: true },
+    { domain: 'ability', value: 'counters', label: '克制', from: ['ability'], to: ['ability'] },
+    { domain: 'ability', value: 'resists', label: '抗性', from: ['ability'], to: ['ability'] },
+    { domain: 'ability', value: 'synergizes', label: '协同', from: ['ability'], to: ['ability'] },
     { domain: 'world', value: 'constrains', label: '限制 / 约束', from: ['world'], to: ['event', 'character', 'world'] },
     { domain: 'world', value: 'enables-world', label: '允许 / 支持', from: ['world'], to: ['event', 'character', 'world'] },
     { domain: 'world', value: 'depends-on', label: '依赖', from: ['world'], to: ['world'] },
@@ -62,6 +66,7 @@
     if (type === 'event') return data.events || [];
     if (type === 'thread') return data.threads || [];
     if (type === 'character') return data.characters || [];
+    if (type === 'ability') return data.abilities || [];
     if (type === 'world') return data.world || [];
     if (type === 'foreshadow') return data.foreshadows || [];
     if (type === 'revelation') return data.revelations || [];
@@ -81,6 +86,10 @@
   function entityName(type, item) {
     if (!item) return '未找到对象';
     if (type === 'event') return (item.code ? item.code + ' · ' : '') + (item.title || '未命名情节点');
+    if (type === 'ability') {
+      const owner = (root.WB && root.WB.Store && root.WB.Store.data && root.WB.Store.data.characters || []).find((character) => String(character.id) === String(item.characterId));
+      return (item.name || '未命名能力') + (owner ? ' · ' + owner.name : '');
+    }
     if (type === 'chapter') return '第' + item.no + '章' + (item.title ? ' · ' + item.title : '');
     if (type === 'phase') return item.full || item.name || item.id;
     if (type === 'foreshadow' || type === 'revelation') return (item.id ? item.id + ' · ' : '') + (item.title || '');
@@ -97,6 +106,10 @@
     if (type === 'story') return '#/story';
     if (type === 'event') return '#/event/' + encoded;
     if (type === 'character') return '#/characters/' + encoded;
+    if (type === 'ability') {
+      const ability = findEntity(WB.Store && WB.Store.data, 'ability', id);
+      return ability ? '#/characters/' + encodeURIComponent(ability.characterId) : '#/characters';
+    }
     if (type === 'world') return '#/world/' + encoded;
     if (type === 'thread') return '#/threads';
     if (type === 'foreshadow') return '#/foreshadows?focus=' + encoded;
@@ -120,6 +133,8 @@
   function relationLabel(type) {
     const def = RELATION_TYPES.find((x) => x.value === type);
     if (def) return def.label;
+    const abilityTypes = { counters: '克制', resists: '抗性', synergizes: '协同' };
+    if (abilityTypes[type]) return abilityTypes[type];
     return (UI.LINK_TYPES[type] && UI.LINK_TYPES[type].label) || type || '关联';
   }
 
@@ -486,6 +501,157 @@
     });
   }
 
+  function configuredAbilityRelationTypes(data) {
+    const types = [
+      { value: 'counters', label: '克制' },
+      { value: 'resists', label: '抗性' },
+      { value: 'synergizes', label: '协同' }
+    ];
+    const seen = new Set(types.map((item) => item.value));
+    (data.world || []).forEach((item) => {
+      const powerSystem = item && item.powerSystem;
+      if (!powerSystem || typeof powerSystem !== 'object') return;
+      const configured = [].concat(powerSystem.relationshipTypes || [], powerSystem.relationTypes || []);
+      configured.forEach((value) => {
+        const type = value && typeof value === 'object'
+          ? String(value.value || value.id || value.name || '').trim()
+          : String(value || '').trim();
+        if (!type || seen.has(type)) return;
+        seen.add(type);
+        types.push({ value: type, label: value && typeof value === 'object' ? String(value.label || value.name || type) : type });
+      });
+    });
+    return types;
+  }
+
+  function abilityPropertyOptions(data, ability) {
+    if (!ability) return [];
+    const options = [];
+    const propertyLabels = { range: '范围', conditions: '条件', source: '力量来源', cost: '代价', limitations: '限制' };
+    Object.keys(ability.properties || {}).forEach((key) => {
+      options.push({
+        ref: { kind: 'property', key: key },
+        label: propertyLabels[key] || key
+      });
+    });
+    const systems = new Map((data.world || []).map((item) => [String(item.id), item]));
+    (ability.powerSystemIds || []).forEach((systemId) => {
+      const system = systems.get(String(systemId));
+      const fields = system && system.powerSystem && Array.isArray(system.powerSystem.fields) ? system.powerSystem.fields : [];
+      fields.forEach((field) => {
+        if (!field || field.id == null) return;
+        options.push({
+          ref: { kind: 'system', systemId: String(systemId), fieldId: String(field.id) },
+          label: (system.title || system.id) + ' · ' + (field.name || field.id)
+        });
+      });
+    });
+    (ability.customFields || []).forEach((field) => {
+      if (!field || field.id == null) return;
+      options.push({
+        ref: { kind: 'custom', fieldId: String(field.id) },
+        label: '专属属性 · ' + (field.name || field.id)
+      });
+    });
+    return options;
+  }
+
+  function abilityRelationEditor(ability, relation) {
+    const data = WB.Store.data;
+    if (!data || !ability) return;
+    const source = relation && relation.fromType === 'ability'
+      ? findEntity(data, 'ability', relation.fromId)
+      : ability;
+    if (!source) return;
+    const typeOptions = configuredAbilityRelationTypes(data);
+    const isConfiguredType = typeOptions.some((item) => item.value === (relation && relation.type));
+    const initialType = relation && relation.type && isConfiguredType ? relation.type : '__custom';
+    const targetAbilities = (data.abilities || []).filter((item) => item &&
+      (String(item.id) !== String(source.id) || String(relation && relation.toId || '') === String(item.id)));
+    const targetId = relation && relation.toType === 'ability' ? String(relation.toId) : '';
+    const ownerById = new Map((data.characters || []).map((character) => [String(character.id), character]));
+    const targetOptions = targetAbilities.map((item) => {
+      const owner = ownerById.get(String(item.characterId));
+      return '<option value="' + esc(item.id) + '"' + (String(item.id) === targetId ? ' selected' : '') + '>' +
+        esc((item.name || '未命名能力') + (owner ? ' · ' + owner.name : '')) + '</option>';
+    }).join('');
+    const typeSelectOptions = typeOptions.map((item) => '<option value="' + esc(item.value) + '"' + (initialType === item.value ? ' selected' : '') + '>' + esc(item.label) + '</option>').join('');
+    const customTypeValue = relation && !isConfiguredType ? relation.type || '' : '';
+    const existingProperty = relation && relation.toProperty ? JSON.stringify(relation.toProperty) : '';
+    const statusOptions = STATUS_OPTIONS.map((item) => '<option value="' + item[0] + '"' + ((relation && relation.status || 'pending') === item[0] ? ' selected' : '') + '>' + item[1] + '</option>').join('');
+    const body =
+      '<div class="wb-form-grid">' +
+        '<div class="fld"><label>起点能力</label><input type="text" value="' + esc(source.name || source.id) + '" disabled></div>' +
+        '<div class="fld"><label for="war-target">目标能力</label><select id="war-target"><option value="">选择目标能力</option>' + targetOptions + '</select></div>' +
+        '<div class="fld"><label for="war-type">关系类型</label><select id="war-type">' + typeSelectOptions + '<option value="__custom"' + (initialType === '__custom' ? ' selected' : '') + '>自定义</option></select></div>' +
+        '<div class="fld" id="war-custom-type-wrap"' + (initialType === '__custom' ? '' : ' hidden') + '><label for="war-custom-type">自定义类型</label><input id="war-custom-type" value="' + esc(customTypeValue) + '" placeholder="输入关系类型"></div>' +
+        '<div class="fld span-2"><label for="war-property">目标属性（可选）</label><select id="war-property"><option value="">整项能力</option></select><small>可选择目标能力当前关联的体系字段、能力属性或专属属性。</small></div>' +
+        '<div class="fld span-2"><label for="war-conditions">成立条件（可选）</label><textarea id="war-conditions" rows="2" placeholder="例如：仅在近距离或特定环境下成立">' + esc(relation && relation.conditions || '') + '</textarea></div>' +
+        '<div class="fld span-2"><label for="war-note">说明 / 依据（可选）</label><textarea id="war-note" rows="3" placeholder="记录关系成立的依据及影响">' + esc(relation && relation.note || '') + '</textarea></div>' +
+        '<div class="fld"><label for="war-status">确认状态</label><select id="war-status">' + statusOptions + '</select></div>' +
+      '</div>';
+    UI.modal({
+      title: relation ? '编辑能力关系' : '建立能力关系',
+      subtitle: '方向由起点能力指向目标能力；可选目标属性，也可让多条关系并存。',
+      size: 'md',
+      body: body,
+      footer: '<button type="button" class="btn btn-ghost" data-modal-close>取消</button><button type="button" class="btn btn-primary" id="war-save">保存关系</button>',
+      onMount: function (modalEl) {
+        const targetEl = modalEl.querySelector('#war-target');
+        const propertyEl = modalEl.querySelector('#war-property');
+        const typeEl = modalEl.querySelector('#war-type');
+        const customWrap = modalEl.querySelector('#war-custom-type-wrap');
+        const selectedProperty = existingProperty;
+        const fillProperties = () => {
+          const target = findEntity(data, 'ability', targetEl.value);
+          const preserveProperty = String(targetEl.value) === String(targetId) ? selectedProperty : '';
+          const options = abilityPropertyOptions(data, target);
+          propertyEl.innerHTML = '<option value="">整项能力</option>' + options.map((item) => {
+            const value = JSON.stringify(item.ref);
+            return '<option value="' + esc(value) + '"' + (value === preserveProperty ? ' selected' : '') + '>' + esc(item.label) + '</option>';
+          }).join('');
+          if (preserveProperty && !Array.from(propertyEl.options).some((item) => item.value === preserveProperty)) {
+            propertyEl.insertAdjacentHTML('beforeend', '<option value="' + esc(preserveProperty) + '" selected>原属性引用（当前未找到）</option>');
+          }
+        };
+        const syncType = () => {
+          const custom = typeEl.value === '__custom';
+          customWrap.hidden = !custom;
+          customWrap.style.display = custom ? '' : 'none';
+        };
+        targetEl.addEventListener('change', fillProperties);
+        typeEl.addEventListener('change', syncType);
+        fillProperties();
+        syncType();
+        modalEl.querySelector('#war-save')?.addEventListener('click', () => {
+          const target = findEntity(data, 'ability', targetEl.value);
+          const type = typeEl.value === '__custom' ? modalEl.querySelector('#war-custom-type').value.trim() : typeEl.value;
+          if (!target || !type) { UI.toast('请选择目标能力并填写关系类型', 'err'); return; }
+          if (String(source.id) === String(target.id)) { UI.toast('能力关系需要指向另一项能力', 'err'); return; }
+          const record = Object.assign({}, relation || {}, {
+            id: relation && relation.id || U.uid('rel'),
+            fromType: 'ability',
+            fromId: String(source.id),
+            type: type,
+            toType: 'ability',
+            toId: String(target.id),
+            conditions: modalEl.querySelector('#war-conditions').value.trim(),
+            note: modalEl.querySelector('#war-note').value.trim(),
+            status: modalEl.querySelector('#war-status').value,
+            updatedAt: new Date().toISOString()
+          });
+          if (propertyEl.value) {
+            try { record.toProperty = JSON.parse(propertyEl.value); }
+            catch (err) { UI.toast('目标属性引用无效', 'err'); return; }
+          } else delete record.toProperty;
+          WB.Store.upsertRelationship(record);
+          UI.closeModal();
+          UI.toast(relation ? '能力关系已更新' : '已建立能力关系');
+        });
+      }
+    });
+  }
+
 
   const STATE_RELATION_PREFIX = '@relationship|';
   const STATE_CATEGORY_OPTIONS = [
@@ -597,15 +763,23 @@
   function stateEditor(characterId, state, initialCategory) {
     const d = WB.Store.data;
     const item = state || {};
+    const stateOptions = initialCategory && typeof initialCategory === 'object' ? initialCategory : {};
     const relationState = parseCharacterRelationState(item.dimension);
     const ownerId = String(characterId || item.characterId || '');
-    const selectedCategory = initialCategory || stateCategoryFromDimension(item.dimension);
+    const selectedCategory = stateOptions.category || (typeof initialCategory === 'string' ? initialCategory : stateCategoryFromDimension(item.dimension));
+    const selectedAbilityId = String(stateOptions.abilityId || item.abilityId || '');
     const chars = (ownerId ? '' : '<option value="" selected>选择人物</option>') + (d.characters || []).map((c) =>
       '<option value="' + esc(c.id) + '"' + (ownerId === String(c.id) ? ' selected' : '') + '>' + esc(c.name) + '</option>'
     ).join('');
     const relationChars = (d.characters || []).filter((c) => String(c.id) !== ownerId).map((c) =>
       '<option value="' + esc(c.id) + '"' + (relationState && relationState.characterId === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'
     ).join('');
+    const abilityOptions = (selectedOwnerId, selectedId) => {
+      const abilities = (d.abilities || []).filter((ability) => ability && String(ability.characterId) === String(selectedOwnerId));
+      const options = abilities.map((ability) => '<option value="' + esc(ability.id) + '"' + (String(ability.id) === String(selectedId) ? ' selected' : '') + '>' + esc(ability.name || ability.id) + '</option>').join('');
+      const selectedExists = abilities.some((ability) => String(ability.id) === String(selectedId));
+      return '<option value="">不关联具体能力</option>' + options + (selectedId && !selectedExists ? '<option value="' + esc(selectedId) + '" selected>原关联能力未找到</option>' : '');
+    };
     const events = (d.events || []).map((e) =>
       '<option value="' + esc(e.id) + '"' + (String(item.eventId || '') === String(e.id) ? ' selected' : '') + '>' + esc((e.code || e.id) + ' · ' + e.title) + '</option>'
     ).join('');
@@ -619,6 +793,7 @@
         '<div class="fld span-2"><label for="cs-event">对应情节点</label><select id="cs-event"><option value="">尚未关联情节点</option>' + events + '</select><small>优先关联触发这次变化的情节点；暂时未定时可先留空。</small></div>' +
         '<div class="fld"><label for="cs-kind">变化类别</label><select id="cs-kind">' + categoryOptions + '</select></div>' +
         '<div class="fld"><label id="cs-detail-label" for="cs-detail">具体对象 / 项目</label><input id="cs-detail" value="' + esc(stateDetailFromDimension(item.dimension, selectedCategory)) + '" placeholder="例如：具体疾病、能力或物品"></div>' +
+        '<div class="fld span-2" id="cs-ability-wrap"' + (selectedCategory === 'ability' ? '' : ' hidden') + '><label for="cs-ability">关联结构化能力（可选）</label><select id="cs-ability">' + abilityOptions(ownerId, selectedAbilityId) + '</select><small>不选择时仍按原有通用能力变化记录保存；旧历史不会自动匹配能力。</small></div>' +
         '<div class="fld span-2" id="cs-relation-wrap"' + (selectedCategory === 'relationship' ? '' : ' hidden') + '><label for="cs-related-character">关系对象</label><select id="cs-related-character"><option value="">选择另一位人物</option>' + relationChars + '</select><small>这条关系变化会显示在双方的人物轨迹中；不会自动建立或推断其他关系。</small></div>' +
         '<div class="fld span-2"><label for="cs-template">快速变化模板（可选）</label><select id="cs-template"><option value="">选择模板，或直接填写前后变化</option></select></div>' +
         '<div class="fld"><label for="cs-before">变化前</label><textarea id="cs-before" rows="2">' + esc(item.before || '') + '</textarea></div>' +
@@ -641,6 +816,8 @@
         const beforeEl = modalEl.querySelector('#cs-before');
         const afterEl = modalEl.querySelector('#cs-after');
         const relationWrap = modalEl.querySelector('#cs-relation-wrap');
+        const abilityWrap = modalEl.querySelector('#cs-ability-wrap');
+        const abilitySelect = modalEl.querySelector('#cs-ability');
         const ownerSelect = modalEl.querySelector('#cs-character');
         const relationSelect = modalEl.querySelector('#cs-related-character');
 
@@ -652,11 +829,20 @@
           relationSelect.innerHTML = '<option value="">选择另一位人物</option>' + options;
         }
 
+        function syncAbilities() {
+          const current = abilitySelect.value;
+          const selectedAbility = (d.abilities || []).find((ability) => String(ability.id) === String(current));
+          const selected = selectedAbility && String(selectedAbility.characterId) === String(ownerSelect.value) ? current : '';
+          abilitySelect.innerHTML = abilityOptions(ownerSelect.value, selected);
+        }
+
         function syncCategory() {
           const kind = kindEl.value;
           const option = STATE_CATEGORY_OPTIONS.find((x) => x.id === kind);
           relationWrap.hidden = kind !== 'relationship';
           relationWrap.style.display = kind === 'relationship' ? '' : 'none';
+          abilityWrap.hidden = kind !== 'ability';
+          abilityWrap.style.display = kind === 'ability' ? '' : 'none';
           detailLabel.textContent = kind === 'relationship' ? '关系类型 / 变化主题' : '具体对象 / 项目';
           detailEl.placeholder = kind === 'relationship'
             ? '信任、对立、结盟、师承……'
@@ -672,10 +858,15 @@
             '<option value="' + row[0] + '">' + row[1] + '</option>'
           ).join('');
           if (!option) detailEl.setAttribute('aria-label', '具体对象或变化维度');
+          syncAbilities();
         }
 
         kindEl.addEventListener('change', syncCategory);
-        ownerSelect.addEventListener('change', syncRelatedCharacters);
+        ownerSelect.addEventListener('change', () => { syncRelatedCharacters(); syncAbilities(); });
+        abilitySelect.addEventListener('change', () => {
+          const ability = (d.abilities || []).find((item) => String(item.id) === String(abilitySelect.value));
+          if (ability && !detailEl.value.trim()) detailEl.value = ability.name || '';
+        });
         syncRelatedCharacters();
         syncCategory();
         templateEl.addEventListener('change', () => {
@@ -693,8 +884,16 @@
           const detail = detailEl.value.trim();
           const before = beforeEl.value.trim();
           const after = afterEl.value.trim();
+          const selectedAbilityId = kind === 'ability' ? abilitySelect.value : '';
+          const linkedAbility = selectedAbilityId ? (d.abilities || []).find((ability) =>
+            String(ability.id) === String(selectedAbilityId) && String(ability.characterId) === String(character)
+          ) : null;
           if (!character || !kind || (!before && !after)) {
             UI.toast('请选择变化类别，并填写变化前或变化后', 'err');
+            return;
+          }
+          if (selectedAbilityId && !linkedAbility) {
+            UI.toast('关联能力必须属于所选人物', 'err');
             return;
           }
           let dimension = '';
@@ -709,13 +908,13 @@
             const category = STATE_CATEGORY_OPTIONS.find((x) => x.id === kind);
             dimension = kind === 'custom'
               ? detail
-              : (category.dimension + (detail ? '：' + detail : ''));
+              : (category.dimension + (detail ? '：' + detail : (linkedAbility ? '：' + (linkedAbility.name || '') : '')));
           }
           if (!dimension) {
             UI.toast('请填写具体变化对象或维度', 'err');
             return;
           }
-          WB.Store.upsertCharacterState({
+          const nextState = Object.assign({}, item, {
             id: item.id || 'state-' + Date.now().toString(36),
             characterId: character,
             chapterNo: modalEl.querySelector('#cs-chapter').value,
@@ -727,6 +926,14 @@
             secret: modalEl.querySelector('#cs-secret').checked,
             note: modalEl.querySelector('#cs-note').value.trim()
           });
+          if (linkedAbility) {
+            nextState.abilityId = String(linkedAbility.id);
+            nextState.abilityName = linkedAbility.name || '';
+          } else {
+            delete nextState.abilityId;
+            delete nextState.abilityName;
+          }
+          WB.Store.upsertCharacterState(nextState);
           UI.closeModal();
           UI.toast(state ? '人物变化已更新' : '已记录人物变化轨迹');
         });
@@ -2192,6 +2399,7 @@
 
   WB.RelationTypes = RELATION_TYPES;
   WB.openRelationEditor = relationEditor;
+  WB.openAbilityRelationEditor = abilityRelationEditor;
   WB.openCharacterStateEditor = stateEditor;
   WB.openHookEditor = hookEditor;
   WB.openPhaseEditor = phaseEditor;

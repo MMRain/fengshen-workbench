@@ -2339,13 +2339,23 @@ input[type="color"]:focus-visible {
 .wb-ability-parent,
 .wb-ability-system-chip { padding: 3px 6px; border-radius: 5px; background: var(--panel-2); color: var(--text-2); font-size: 9.5px; }
 .wb-ability-parent { color: var(--muted); }
-.wb-ability-actions { display: flex; flex: 0 0 auto; gap: 3px; }
+.wb-ability-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
 .wb-ability-effect { margin: 7px 0 0; color: var(--text-2); font-size: 11.5px; line-height: 1.6; white-space: pre-wrap; }
 .wb-ability-system-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .wb-ability-value-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 5px; margin-top: 9px; }
 .wb-ability-value { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 8px; border-radius: 7px; background: var(--panel-2); }
 .wb-ability-value span { overflow: hidden; color: var(--muted); font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap; }
 .wb-ability-value strong { color: var(--text-2); font-size: 10.5px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.wb-ability-subsection { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.wb-ability-subsection > .wb-section-heading { margin-bottom: 8px; }
+.wb-ability-subsection .wb-section-heading h5 { margin: 0; color: var(--text); font-size: 11px; }
+.wb-ability-subsection .wb-section-heading p { margin: 3px 0 0; color: var(--muted); font-size: 10px; }
+.wb-ability-relation-endpoint { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); text-decoration: none !important; }
+.wb-ability-relation-endpoint:hover { border-color: rgba(var(--gold-rgb), .45); }
+.wb-ability-relation-endpoint strong { font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.wb-ability-relation-endpoint small { color: var(--muted); font-size: 9px; }
+.wb-ability-change-list { margin-top: 8px; }
+.wb-ability-change-list .wb-state-card { padding: 9px; }
 
 @media (max-width: 720px) {
   .wb-power-field-row { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) 32px; }
