@@ -455,28 +455,34 @@
       status: '待定', secret: false, core: false, trackingMode: 'auto', inPool: false, summary: '', goal: '', abilities: '', authorTruth: '',
       readerKnown: '', openNote: '', sources: [], category: '', subcategory: '', tags: []
     };
+    const suggestedField = (label, id, key, value, placeholder, hint) => {
+      const suggestions = Array.from(new Set((data.characters || []).map((character) => String(character[key] || '').trim()).filter(Boolean)))
+        .sort((a, b) => a.localeCompare(b, 'zh-CN'));
+      const listId = id + '-options';
+      return fld(label, '<input id="' + esc(id) + '" type="text" list="' + esc(listId) + '" value="' + esc(value || '') + '" placeholder="' + esc(placeholder || '') + '"><datalist id="' + esc(listId) + '">' + suggestions.map((option) => '<option value="' + esc(option) + '"></option>').join('') + '</datalist>', hint || '可搜索已有词汇，也可直接输入新增值。');
+    };
     const body =
       '<div class="ed-form ce-workspace-form">' +
         '<section class="ed-section"><div class="ed-section-head"><h4>人物起点</h4><p>先抓住人物是谁、想要什么；其他资料可以在创作过程中逐步补充。</p></div>' +
           '<div class="ed-grid ed-grid-2">' +
             fld('姓名 / 称呼', '<input id="ce-name" type="text" value="' + esc(c.name) + '" placeholder="如：主人公">', '', 'span-2') +
-            fld('故事中的定位', '<input id="ce-role" type="text" value="' + esc(c.role || '') + '" placeholder="如：主角 / 见证者">') +
+            suggestedField('故事中的定位', 'ce-role', 'role', c.role, '如：主角 / 见证者') +
             narrativeClassificationFields('character', data, c, 'ce') +
-            fld('看板追踪', '<select id="ce-tracking-mode">' + options([['auto', '跟随分类 / 旧人物默认'], ['on', '始终追踪'], ['off', '不追踪']], characterTrackingMode(c)) + '</select>', '已分类人物中，主角、核心角色、重要配角默认追踪；其他分类默认不追踪。未分类旧人物沿用原名单标记，可手动覆盖。') +
-            fld('人物简介', '<textarea id="ce-summary" rows="3" placeholder="用几句话说明这个人物">' + esc(c.summary || '') + '</textarea>', '', 'span-2') +
-            fld('目标 / 动机', '<textarea id="ce-goal" rows="3" placeholder="人物当下想要什么？">' + esc(c.goal || '') + '</textarea>', '', 'span-2') +
+            suggestedField('身份 / 出身', 'ce-identity', 'identity', c.identity, '如：旅人 / 某族群') +
+            suggestedField('阵营 / 所属', 'ce-faction', 'faction', c.faction, '如：所属组织 / 未定') +
+            suggestedField('人物层级摘要', 'ce-tier', 'tier', c.tier, '如：组织级别 / 境界', '可搜索已有词汇或自由填写；仅作描述，不跨力量体系换算。') +
+            fld('当前状态', '<input id="ce-status" type="text" value="' + esc(c.status || '') + '" placeholder="如：存活 / 失踪 / 待定">', '一句话概况；有时间节点的变化另记在人物看板。') +
+            fld('人物简介 / 定位补充', '<textarea id="ce-summary" rows="2" placeholder="用一两句话概括人物">' + esc(c.summary || '') + '</textarea>', '', 'span-2') +
+            fld('目标 / 动机', '<textarea id="ce-goal" rows="2" placeholder="人物当下想要什么？">' + esc(c.goal || '') + '</textarea>', '', 'span-2') +
+            fld('旧能力概述 / 限制（原文保留）', '<textarea id="ce-abilities" rows="3" placeholder="保留已有能力文字；结构化能力可在档案的“能力”页签另行维护">' + esc(c.abilities || '') + '</textarea>', '编辑结构化能力不会覆盖这段原文。', 'span-2') +
           '</div>' +
         '</section>' +
-        '<details class="details-card ce-extra-details"><summary><span>补充档案与信息分层</span><span class="muted">可稍后填写</span></summary><div class="ce-extra-body"><div class="ed-grid ed-grid-2">' +
-          fld('种族 / 出身', '<input id="ce-identity" type="text" value="' + esc(c.identity || '') + '" placeholder="如：普通人 / 旅人">') +
-          fld('阵营 / 所属', '<input id="ce-faction" type="text" value="' + esc(c.faction || '') + '" placeholder="如：所属组织 / 未定">') +
-          fld('其他级别 / 实力层次', '<input id="ce-tier" type="text" value="' + esc(c.tier || '') + '" placeholder="如：境界、组织级别等">', '不替代人物分类；有章节节点的变化请记入状态轨迹。') +
-          fld('当前状态摘要', '<input id="ce-status" type="text" value="' + esc(c.status || '') + '" placeholder="如：存活 / 失踪 / 待定">', '一句话概况；有时间节点的变化另记在人物看板。') +
+        '<details class="details-card ce-extra-details"><summary><span>更多资料与创作提醒</span><span class="muted">较少维护的内容，可稍后填写</span></summary><div class="ce-extra-body"><div class="ed-grid ed-grid-2">' +
+          fld('看板追踪', '<select id="ce-tracking-mode">' + options([['auto', '跟随分类 / 旧人物默认'], ['on', '始终追踪'], ['off', '不追踪']], characterTrackingMode(c)) + '</select>', '已分类人物中，主角、核心角色、重要配角默认追踪；其他分类默认不追踪。未分类旧人物沿用原名单标记，可手动覆盖。') +
           fld('代表色', '<input id="ce-color" type="color" value="' + esc(c.color || '#8a8f9c') + '">', '', 'fld-color') +
           '<div class="fld span-2"><span class="fld-label">属性</span><div class="chk-pills">' +
             check('隐藏设定（不得提前向读者显露）', 'ce-secret', c.secret) +
           '</div></div>' +
-          fld('能力 / 限制', '<textarea id="ce-abilities" rows="3">' + esc(c.abilities || '') + '</textarea>') +
           fld('作者真相（仅作者可见）', '<textarea id="ce-author" rows="3">' + esc(c.authorTruth || '') + '</textarea>') +
           fld('读者目前已知', '<textarea id="ce-reader" rows="3">' + esc(c.readerKnown || '') + '</textarea>') +
           fld('待定边界 / 创作提醒', '<textarea id="ce-open" rows="2">' + esc(c.openNote || '') + '</textarea>', '', 'span-2') +
@@ -590,26 +596,34 @@
       '<button class="icon-btn we-row-remove" type="button" data-ability-custom-remove aria-label="移除能力专属字段">' + UI.ic('close', 14) + '</button>' +
     '</div>';
     const properties = ability.properties;
+    const hasAdvancedAbilityDetails = Boolean(
+      ability.group || ability.parentId || ability.powerSystemIds.length ||
+      Object.keys(ability.systemValues).length || Object.keys(properties).length || ability.customFields.length
+    );
     const body =
       '<div class="ed-form wb-ability-editor"><div class="ed-grid ed-grid-2">' +
         fld('能力名称', '<input id="ab-name" type="text" value="' + esc(ability.name || '') + '" placeholder="简短名称">', '', 'span-2') +
         fld('简短效果', '<textarea id="ab-effect" rows="2" placeholder="这项能力能做到什么？">' + esc(ability.effect || '') + '</textarea>', '必填；保留为简短、可单独阅读的效果说明。', 'span-2') +
-        fld('分组', '<input id="ab-group" type="text" value="' + esc(ability.group || '') + '" placeholder="可选，如：身法 / 招式组">', '可留空；简单能力不必归组。') +
-        fld('上级能力', '<select id="ab-parent">' + parentOptions + '</select>', '可选；用于记录子能力或招式。') +
       '</div>' +
-      '<section class="wb-ability-editor-section"><div class="we-builder-head"><div><strong>关联力量体系</strong><small>可多选；体系字段全部为可选项。</small></div></div>' +
-        '<div class="wb-ability-system-list">' + (systemChecks || '<p class="wb-ability-fields-empty">还没有启用的力量体系。可在「世界」中编辑设定规则条目并配置力量字段。</p>') + '</div>' +
-        '<div id="ab-system-fields">' + renderSystemFields(ability.powerSystemIds, ability.systemValues) + '</div></section>' +
-      '<section class="wb-ability-editor-section"><div class="we-builder-head"><div><strong>能力专属属性</strong><small>不依赖力量体系；按需填写范围、条件、来源、代价与限制。</small></div></div>' +
+      '<details class="wb-ability-advanced"' + (hasAdvancedAbilityDetails ? ' open' : '') + '><summary><strong>更多能力资料</strong><span>分组、子能力、力量体系与专属字段 · 全部选填</span></summary><div class="wb-ability-advanced-body">' +
         '<div class="ed-grid ed-grid-2">' +
-          fld('范围', '<input type="text" data-ability-property="range" value="' + esc(properties.range || '') + '" placeholder="可选">') +
-          fld('条件', '<input type="text" data-ability-property="conditions" value="' + esc(properties.conditions || '') + '" placeholder="可选">') +
-          fld('力量来源', '<input type="text" data-ability-property="source" value="' + esc(properties.source || '') + '" placeholder="可选">') +
-          fld('代价', '<input type="text" data-ability-property="cost" value="' + esc(properties.cost || '') + '" placeholder="可选">') +
-          fld('限制', '<input type="text" data-ability-property="limitations" value="' + esc(properties.limitations || '') + '" placeholder="可选">') +
+          fld('分组', '<input id="ab-group" type="text" value="' + esc(ability.group || '') + '" placeholder="可选，如：身法 / 招式组">', '可留空；简单能力不必归组。') +
+          fld('上级能力', '<select id="ab-parent">' + parentOptions + '</select>', '可选；用于记录子能力或招式。') +
         '</div>' +
-        '<div class="wb-ability-custom-head"><span>其他专属字段</span><button type="button" class="btn btn-ghost btn-sm" id="ab-add-custom">' + UI.ic('plus', 14) + ' 添加字段</button></div>' +
-        '<div class="wb-ability-custom-list" id="ab-custom-list">' + ability.customFields.map(customFieldRow).join('') + '</div></section></div>';
+        '<section class="wb-ability-editor-section"><div class="we-builder-head"><div><strong>关联力量体系</strong><small>可多选；体系字段全部为可选项。</small></div></div>' +
+          '<div class="wb-ability-system-list">' + (systemChecks || '<p class="wb-ability-fields-empty">还没有启用的力量体系。可在「世界」中编辑设定规则条目并配置力量字段。</p>') + '</div>' +
+          '<div id="ab-system-fields">' + renderSystemFields(ability.powerSystemIds, ability.systemValues) + '</div></section>' +
+        '<section class="wb-ability-editor-section"><div class="we-builder-head"><div><strong>能力专属属性</strong><small>不依赖力量体系；按需填写范围、条件、来源、代价与限制。</small></div></div>' +
+          '<div class="ed-grid ed-grid-2">' +
+            fld('范围', '<input type="text" data-ability-property="range" value="' + esc(properties.range || '') + '" placeholder="可选">') +
+            fld('条件', '<input type="text" data-ability-property="conditions" value="' + esc(properties.conditions || '') + '" placeholder="可选">') +
+            fld('力量来源', '<input type="text" data-ability-property="source" value="' + esc(properties.source || '') + '" placeholder="可选">') +
+            fld('代价', '<input type="text" data-ability-property="cost" value="' + esc(properties.cost || '') + '" placeholder="可选">') +
+            fld('限制', '<input type="text" data-ability-property="limitations" value="' + esc(properties.limitations || '') + '" placeholder="可选">') +
+          '</div>' +
+          '<div class="wb-ability-custom-head"><span>其他专属字段</span><button type="button" class="btn btn-ghost btn-sm" id="ab-add-custom">' + UI.ic('plus', 14) + ' 添加字段</button></div>' +
+          '<div class="wb-ability-custom-list" id="ab-custom-list">' + ability.customFields.map(customFieldRow).join('') + '</div></section>' +
+      '</div></details></div>';
     UI.modal({
       title: isNew ? '新增人物能力' : '编辑能力 · ' + (ability.name || ''),
       body: body, size: 'lg',
